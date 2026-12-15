@@ -1,0 +1,6 @@
+{
+  "name": "Não te errites",
+  "description": "Jogo tradicional de tabuleiro Não te errites (Ludo) com dado no copo, bots inteligentes e modo local para 2 a 4 jogadores.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,211 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player private profile, virtual chips wallet, and online statistics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Player display name." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL or compact base64 data URI." },
+        "provider": { "type": "string", "description": "Sign-in provider identifier." },
+        "chips": { "type": "integer", "description": "Free-to-play virtual chips balance (0..10000000)." },
+        "lastDailyBonusAt": { "type": "string", "format": "date-time", "description": "Last daily free virtual chips claim server timestamp." },
+        "lastRewardMatchId": { "type": "string", "description": "Latest match ID whose virtual pot was claimed." },
+        "lastRefundMatchId": { "type": "string", "description": "Latest cancelled/left waiting match ID refunded." },
+        "wins": { "type": "integer", "description": "Total online wins." },
+        "matchesPlayed": { "type": "integer", "description": "Total online matches played." },
+        "captures": { "type": "integer", "description": "Total opponent pawns captured online." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update." }
+      },
+      "required": ["userId", "displayName", "wins", "matchesPlayed", "captures", "createdAt", "updatedAt"]
+    },
+    "ClaimedMatchReward": {
+      "title": "ClaimedMatchReward",
+      "description": "Idempotent record preventing duplicate virtual pot claims for the same finished match.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "description": "Finished match ID." },
+        "potChips": { "type": "integer", "description": "Virtual pot chips credited." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["matchId", "potChips", "createdAt"]
+    },
+    "PlayerDirectoryEntry": {
+      "title": "PlayerDirectoryEntry",
+      "description": "Public non-PII gamer card enabling player discovery, avatars, virtual chips display, and online presence count.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the player." },
+        "displayName": { "type": "string", "description": "Public display name." },
+        "displayNameLower": { "type": "string", "description": "Lowercase display name for prefix search." },
+        "friendCode": { "type": "string", "description": "6-character alphanumeric friend code." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL or compact base64 data URI." },
+        "chips": { "type": "integer", "description": "Virtual chips balance mirrored from UserProfile." },
+        "wins": { "type": "integer", "description": "Public online wins count." },
+        "matchesPlayed": { "type": "integer", "description": "Public online matches count." },
+        "onlineNow": { "type": "boolean", "description": "Whether player currently has an active online heartbeat." },
+        "lastSeenAt": { "type": "string", "format": "date-time", "description": "Latest presence heartbeat server timestamp." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update." }
+      },
+      "required": ["userId", "displayName", "displayNameLower", "friendCode", "wins", "matchesPlayed", "createdAt", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Bidirectional friendship or pending friend request between two authenticated players.",
+      "type": "object",
+      "properties": {
+        "userIds": { "type": "array", "description": "Sorted 2-element array containing both user UIDs." },
+        "requesterUid": { "type": "string", "description": "UID of the player who sent the request." },
+        "requesterName": { "type": "string", "description": "Display name of the requester." },
+        "recipientUid": { "type": "string", "description": "UID of the player receiving the request." },
+        "recipientName": { "type": "string", "description": "Display name of the recipient." },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"], "description": "Friendship lifecycle status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update." }
+      },
+      "required": ["userIds", "requesterUid", "requesterName", "recipientUid", "recipientName", "status", "createdAt", "updatedAt"]
+    },
+    "GameInvite": {
+      "title": "GameInvite",
+      "description": "Direct invitation from a room member to a player to join an open online match.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "description": "Target waiting room match document ID." },
+        "inviteCode": { "type": "string", "description": "6-character room invite code." },
+        "fromUid": { "type": "string", "description": "UID of the player sending the invite." },
+        "fromName": { "type": "string", "description": "Display name of the sender." },
+        "toUid": { "type": "string", "description": "UID of the invited player." },
+        "toName": { "type": "string", "description": "Display name of the invited player." },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"], "description": "Invite status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update." }
+      },
+      "required": ["matchId", "inviteCode", "fromUid", "fromName", "toUid", "toName", "status", "createdAt", "updatedAt"]
+    },
+    "RoomChatMessage": {
+      "title": "RoomChatMessage",
+      "description": "Real-time text chat message inside an online game room.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "description": "UID of the message author." },
+        "senderName": { "type": "string", "description": "Display name of the author." },
+        "senderColor": { "type": "string", "enum": ["RED", "BLUE", "GREEN", "PURPLE"], "description": "Player seat color accent." },
+        "text": { "type": "string", "description": "Chat message content (1..300 chars)." },
+        "memberUids": { "type": "array", "description": "Room member UIDs authorized to read the message." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["senderUid", "senderName", "senderColor", "text", "memberUids", "createdAt"]
+    },
+    "RoomVoiceClip": {
+      "title": "RoomVoiceClip",
+      "description": "Compact push-to-talk AAC audio burst shared across players at an online game table.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "description": "UID of the speaking player." },
+        "senderName": { "type": "string", "description": "Display name of the speaker." },
+        "audioBase64": { "type": "string", "description": "Base64-encoded AAC audio clip." },
+        "durationMs": { "type": "integer", "description": "Clip duration in milliseconds." },
+        "memberUids": { "type": "array", "description": "Room member UIDs authorized to hear the clip." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["senderUid", "senderName", "audioBase64", "durationMs", "memberUids", "createdAt"]
+    },
+    "RoomEmojiReaction": {
+      "title": "RoomEmojiReaction",
+      "description": "Real-time animated Lottie emoji reaction sent by a player at an online game table.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "description": "UID of the player sending the emoji." },
+        "senderName": { "type": "string", "description": "Display name of the sender." },
+        "senderColor": { "type": "string", "enum": ["RED", "BLUE", "GREEN", "PURPLE"], "description": "Player seat color accent." },
+        "emojiId": { "type": "string", "enum": ["LAUGH", "HEART", "FIRE", "PARTY", "CLAP", "ANGRY", "SHOCK", "TROPHY"], "description": "Animated Lottie emoji identifier." },
+        "memberUids": { "type": "array", "description": "Room member UIDs authorized to view the reaction." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["senderUid", "senderName", "senderColor", "emojiId", "memberUids", "createdAt"]
+    },
+    "OnlineMatch": {
+      "title": "OnlineMatch",
+      "description": "Real-time online Não te errites multiplayer room, virtual stake pot, and board state.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string", "description": "UID of the room host." },
+        "inviteCode": { "type": "string", "description": "6-character alphanumeric room invite code." },
+        "publicRoom": { "type": "boolean", "description": "Whether room appears in public lobby listing." },
+        "status": { "type": "string", "enum": ["WAITING", "PLAYING", "FINISHED"], "description": "Match lifecycle status." },
+        "stakeChips": { "type": "integer", "description": "Entry virtual chips stake per human player (0, 50, 100, 250, 500)." },
+        "potChips": { "type": "integer", "description": "Accumulated virtual chips prize pot for the room." },
+        "stakePaidUids": { "type": "array", "description": "UIDs of players who paid the room virtual chips stake." },
+        "memberUids": { "type": "array", "description": "UIDs of joined human players (1..4)." },
+        "slots": { "type": "array", "description": "4 player seat configurations (color, uid, name, control)." },
+        "rules": { "type": "object", "description": "House rules configuration map." },
+        "currentTurnIndex": { "type": "integer", "description": "Active turn index (0..3)." },
+        "phase": { "type": "string", "enum": ["WAITING_FOR_ROLL", "SELECTING_PAWN", "GAME_OVER"], "description": "Turn phase." },
+        "diceValue": { "type": "integer", "description": "Latest die face (1..6)." },
+        "diceValue2": { "type": "integer", "description": "Second die face (1..6)." },
+        "remainingDieIndices": { "type": "array", "description": "Remaining die indices to play in current turn." },
+        "selectedDieIndex": { "type": "integer", "description": "Currently selected die index (0 or 1)." },
+        "pendingBonusTurn": { "type": "boolean", "description": "Whether an extra roll is queued after current turn dies resolve." },
+        "pendingBonusSteps": { "type": "array", "description": "Queued +20 capture or +10 goal bonus steps awaiting pawn choice." },
+        "consecutiveSixes": { "type": "integer", "description": "Consecutive doubles rolled this turn." },
+        "pawns": { "type": "array", "description": "16 integer pawn progresses (-1 base .. 85 goal)." },
+        "finishedColors": { "type": "array", "description": "Colors that finished all 4 pawns in order." },
+        "winnerUid": { "type": "string", "description": "Optional UID of the winning human player." },
+        "rematchMatchId": { "type": "string", "description": "Optional follow-up WAITING match ID created for a rematch." },
+        "bannerMessage": { "type": "string", "description": "Latest tabletop event banner message." },
+        "bannerColor": { "type": "string", "enum": ["RED", "BLUE", "GREEN", "PURPLE"], "description": "Accent color for banner." },
+        "bannerIsCapture": { "type": "boolean", "description": "Whether latest banner announces a capture." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "hostUid", "inviteCode", "publicRoom", "status", "memberUids", "slots",
+        "rules", "currentTurnIndex", "phase", "diceValue", "diceValue2",
+        "remainingDieIndices", "selectedDieIndex", "pendingBonusTurn", "consecutiveSixes",
+        "pawns", "finishedColors", "bannerMessage", "bannerColor", "bannerIsCapture",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user private profile, virtual chips wallet, and online stats."
+    },
+    "/users/{userId}/claimedMatches/{matchId}": {
+      "schema": { "$ref": "#/entities/ClaimedMatchReward" },
+      "description": "Idempotent record of virtual pot prizes already claimed by the user."
+    },
+    "/playerProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerDirectoryEntry" },
+      "description": "Public non-PII gamer profiles searchable by display name or friend code, with online presence and virtual chips."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Friend requests and accepted friendships keyed by sorted user ID pair."
+    },
+    "/gameInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/GameInvite" },
+      "description": "Direct match invitations between players for open waiting rooms."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/OnlineMatch" },
+      "description": "Online multiplayer rooms, virtual stake pots, invite matches, and live synchronized board state."
+    },
+    "/matches/{matchId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomChatMessage" },
+      "description": "Real-time text chat messages within an online match room."
+    },
+    "/matches/{matchId}/voiceClips/{clipId}": {
+      "schema": { "$ref": "#/entities/RoomVoiceClip" },
+      "description": "Real-time voice audio clips shared across players in an online match room."
+    },
+    "/matches/{matchId}/reactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/RoomEmojiReaction" },
+      "description": "Real-time animated Lottie emoji reactions shared across players in an online match room."
+    }
+  }
+}
