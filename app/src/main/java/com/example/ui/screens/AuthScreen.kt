@@ -402,6 +402,8 @@ fun AuthScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
+                        NteLegalMenu()
+
                         errorMessage?.let { msg ->
                             Box(
                                 modifier = Modifier
