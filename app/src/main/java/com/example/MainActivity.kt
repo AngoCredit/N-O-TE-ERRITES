@@ -248,8 +248,8 @@ private fun AuthenticatedApp(
                         navController.navigate(ROUTE_ONLINE_ROOM)
                     }
                 },
-                onCreateOnlineRoom = { publicRoom ->
-                    onlineViewModel.createRoom(publicRoom, lobbyRules) {
+                onCreateOnlineRoom = { publicRoom, stake, duel, hostColor ->
+                    onlineViewModel.createRoom(publicRoom, lobbyRules, stake, duel, hostColor) {
                         navController.navigate(ROUTE_ONLINE_ROOM)
                     }
                 },
@@ -331,6 +331,7 @@ private fun AuthenticatedApp(
             val boardState = activeMatch?.let { onlineViewModel.effectiveBoardState(it) }
             OnlineRoomScreen(
                 match = activeMatch,
+                duelHistoryMatches = (myMatchesState as? com.example.ui.UiState.Success)?.data,
                 boardState = boardState,
                 currentUserId = user.uid,
                 friendshipsState = friendshipsState,

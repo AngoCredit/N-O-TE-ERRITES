@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import com.example.ui.components.NteDuelConnection
+import com.example.ui.components.NteDuelHistory
+import com.example.ui.components.NteDuelColorPicker
+import com.example.data.isDuel
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -123,6 +127,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun OnlineRoomScreen(
     match: OnlineMatch?,
+    duelHistoryMatches: List<OnlineMatch>?,
     boardState: GameState?,
     currentUserId: String,
     friendshipsState: UiState<List<Friendship>>,
@@ -183,6 +188,9 @@ fun OnlineRoomScreen(
         }
     }
 
+    if (match != null && match.isDuel && currentUserId in match.memberUids && match.status in listOf("WAITING", "PLAYING")) {
+        NteDuelConnection(match, currentUserId, onBackToLobby)
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
             painter = painterResource(id = R.drawable.img_wood_table),
@@ -218,6 +226,7 @@ fun OnlineRoomScreen(
         if (match.status == "WAITING") {
             WaitingRoomView(
                 match = match,
+                duelHistoryMatches = duelHistoryMatches,
                 currentUserId = currentUserId,
                 friendshipsState = friendshipsState,
                 friendProfilesMap = friendProfilesMap,
@@ -311,6 +320,7 @@ fun OnlineRoomScreen(
 @Composable
 private fun WaitingRoomView(
     match: OnlineMatch,
+    duelHistoryMatches: List<OnlineMatch>?,
     currentUserId: String,
     friendshipsState: UiState<List<Friendship>>,
     friendProfilesMap: Map<String, PlayerDirectoryEntry>,
@@ -437,7 +447,7 @@ private fun WaitingRoomView(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Entrada: ${formatChips(match.stakeChips)} fichas • Pote: ${formatChips(match.potChips)} fichas",
+                            text = "Entrada: ${formatChips(match.stakeChips)} • Pote: ${formatChips(match.potChips)}",
                             style = MaterialTheme.typography.labelLarge,
                             color = BrassGold,
                             fontWeight = FontWeight.Bold
@@ -525,12 +535,17 @@ private fun WaitingRoomView(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = if (isHost) "Lugares da Mesa (toca num lugar vazio para alternar Bot/Vago)" else "Jogadores na Sala",
+                text = if (match.isDuel) "Duelo · 2 jogadores" else if (isHost) "Lugares da Mesa (toca num lugar vazio para alternar Bot/Vago)" else "Jogadores na Sala",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MutedTanText
             )
 
-            seats.forEach { seat ->
+            if (match.isDuel) {
+                NteDuelHistory(match, currentUserId, duelHistoryMatches)
+                NteDuelColorPicker(match, currentUserId, onToggleSeat, !isBusy)
+            }
+            val visibleSeats = if (match.isDuel) seats.filter { it.control == PlayerControl.HUMAN } else seats
+            visibleSeats.forEach { seat ->
                 val isHuman = seat.control == PlayerControl.HUMAN
                 val isBot = seat.control == PlayerControl.BOT
                 val isSpeaking = isHuman && seat.uid.isNotBlank() && seat.uid == activeSpeakerUid
@@ -549,7 +564,7 @@ private fun WaitingRoomView(
                             },
                             RoundedCornerShape(16.dp)
                         )
-                        .clickable(enabled = isHost && !isHuman) { onToggleSeat(seat.color) }
+                        .clickable(enabled = !match.isDuel && isHost && !isHuman) { onToggleSeat(seat.color) }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -709,7 +724,7 @@ private fun WaitingRoomView(
         if (isHost) {
             Button(
                 onClick = onStartMatch,
-                enabled = activeCount >= 2 && !isBusy,
+                enabled = activeCount >= 2 && !isBusy && (!match.isDuel || match.duelReadyUids.toSet() == match.memberUids.toSet()),
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 560.dp)
@@ -721,7 +736,7 @@ private fun WaitingRoomView(
                 Icon(Icons.Filled.PlayArrow, null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (activeCount >= 2) "Iniciar Partida Online" else "Aguarda ou ativa um Bot",
+                    text = if (match.isDuel && match.duelReadyUids.size < 2) "Aguarda o adversário" else if (activeCount >= 2) "Iniciar Partida Online" else "Aguarda ou ativa um Bot",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -981,14 +996,14 @@ private fun OnlinePlayingBoardView(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(Icons.Filled.EmojiEvents, null, tint = BrassGold, modifier = Modifier.size(56.dp))
-                    Text(stringResource(R.string.victory_title), style = MaterialTheme.typography.displayMedium, color = BrassGold)
+                    Text(if (match.duelEndReason == "BOTH_OFFLINE") "Partida cancelada" else stringResource(R.string.victory_title), style = MaterialTheme.typography.displayMedium, color = BrassGold)
                     Text(
-                        text = stringResource(R.string.victory_subtitle, winner.name),
+                        text = when (match.duelEndReason) { "BOTH_OFFLINE" -> "Ambos perderam a ligação. Entradas devolvidas."; "FORFEIT" -> "${winner.name} venceu por abandono."; else -> stringResource(R.string.victory_subtitle, winner.name) },
                         style = MaterialTheme.typography.titleMedium,
                         color = CreamText,
                         textAlign = TextAlign.Center
                     )
-                    if (match.potChips > 0L) {
+                    if (match.potChips > 0L && match.duelEndReason != "BOTH_OFFLINE") {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -1005,7 +1020,7 @@ private fun OnlinePlayingBoardView(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Prémio da mesa: +${formatChips(match.potChips)} fichas",
+                                text = "Prémio da mesa: +${formatChips(match.potChips)}",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = BrassGold,
                                 fontWeight = FontWeight.Bold

@@ -73,7 +73,7 @@ import com.google.firebase.Timestamp
 fun formatChips(amount: Long): String {
     val absStr = kotlin.math.abs(amount).toString()
     val grouped = absStr.reversed().chunked(3).joinToString(".").reversed()
-    return if (amount < 0) "-$grouped" else grouped
+    return (if (amount < 0) "-$grouped" else grouped) + " ${NteCoinPreference.label} virt."
 }
 
 @Composable
@@ -127,7 +127,7 @@ fun VirtualChipsWalletCard(
             Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
-                    text = "${formatChips(chips)} fichas",
+                    text = "${formatChips(chips)}",
                     style = MaterialTheme.typography.titleLarge,
                     color = BrassGold,
                     fontWeight = FontWeight.Bold,
@@ -136,7 +136,7 @@ fun VirtualChipsWalletCard(
                     modifier = Modifier.testTag("virtual_chips_balance")
                 )
                 Text(
-                    text = "Fichas virtuais de diversão",
+                    text = "Moedas virtuais · sem valor monetário",
                     style = MaterialTheme.typography.labelSmall,
                     color = MutedTanText,
                     maxLines = 1,
@@ -205,7 +205,7 @@ fun StakeSelectorSection(
             OnlineMatchRepository.ALLOWED_STAKES.forEach { stake ->
                 val isSelected = selectedStake == stake
                 val affordable = availableChips >= stake
-                val label = if (stake == 0L) "Livre" else "$stake"
+                val label = if (stake == 0L) "Livre" else formatChips(stake)
                 Box(
                     modifier = Modifier
                         .height(48.dp)
@@ -262,7 +262,7 @@ fun StakeSelectorSection(
         val hintText = when {
             selectedStake == 0L -> "Mesa livre: joga por diversão sem gastar fichas."
             availableChips < selectedStake -> "Saldo insuficiente ($availableChips). Precisas de $selectedStake fichas."
-            else -> "Cada jogador entra com $selectedStake fichas • O vencedor leva o pote."
+            else -> "Cada jogador entra com ${formatChips(selectedStake)} • O vencedor leva o pote."
         }
         Text(
             text = hintText,
@@ -470,7 +470,7 @@ fun AdminChipsDialog(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "Cód: ${entry.friendCode} • ${formatChips(entry.chips)} fichas",
+                                                text = "Cód: ${entry.friendCode} • ${formatChips(entry.chips)}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = BrassGold,
                                                 maxLines = 1,

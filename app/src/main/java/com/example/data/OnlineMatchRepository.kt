@@ -708,18 +708,20 @@ class OnlineMatchRepository(
         hostName: String,
         publicRoom: Boolean,
         rules: GameRules,
-        stakeChips: Long = 0L
+        stakeChips: Long = 0L,
+        duel: Boolean = false,
+        hostColor: PlayerColor = PlayerColor.RED
     ): Result<String> {
         var docPath = "matches"
         return try {
             val uid = requireUserId()
-            require(stakeChips in ALLOWED_STAKES) { "Valor de fichas inválido." }
+            require(if (duel) stakeChips in 0L..MAX_CHIPS else stakeChips in ALLOWED_STAKES) { "Valor de moedas inválido." }
             val docRef = db.collection("matches").document()
             docPath = docRef.path
             val safeName = hostName.trim().ifBlank { "Jogador" }.take(14)
             val inviteCode = generateInviteCode()
 
-            val slots = listOf(
+            val slots = if (duel) newDuelSlots(uid, safeName, hostColor) else listOf(
                 OnlineSlot(PlayerColor.RED.name, uid, safeName, PlayerControl.HUMAN.name).toMap(),
                 OnlineSlot(PlayerColor.PURPLE.name, "", "Vago", PlayerControl.OFF.name).toMap(),
                 OnlineSlot(PlayerColor.GREEN.name, "", "Bot Verde", PlayerControl.BOT.name).toMap(),
@@ -730,7 +732,7 @@ class OnlineMatchRepository(
                 "bonusOnCapture" to rules.bonusOnCapture,
                 "safeStarsEnabled" to rules.safeStarsEnabled,
                 "diceCupMode" to rules.diceCupMode
-            )
+            ) + if (duel) mapOf("mode" to "DUEL", "duelHostColor" to hostColor.name) else emptyMap()
 
             val paidUids = if (stakeChips > 0L) listOf(uid) else emptyList()
             val banner = if (stakeChips > 0L) {
@@ -766,9 +768,11 @@ class OnlineMatchRepository(
                 "bannerIsCapture" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
-            )
+            ) + if (duel) mapOf("duelReadyUids" to listOf(uid)) else emptyMap()
 
-            if (stakeChips > 0L) {
+            if (duel) {
+                db.createDuelAtomic(docRef, payload, uid, stakeChips)
+            } else if (stakeChips > 0L) {
                 val userRef = db.collection("users").document(uid)
                 var userSnap = userRef.get().await()
                 if (userSnap.exists() && !userSnap.contains("chips")) {
@@ -846,6 +850,7 @@ class OnlineMatchRepository(
                 return Result.failure(IllegalStateException("Esta sala já não existe."))
             }
 
+            if (currentMatch.isDuel) return Result.success(db.joinDuelAtomic(currentMatch.id, uid, playerName))
             if (uid in currentMatch.memberUids) return Result.success(currentMatch.id)
             if (currentMatch.status != "WAITING") {
                 return Result.failure(IllegalStateException("Esta partida já começou."))
@@ -936,6 +941,10 @@ class OnlineMatchRepository(
         val docPath = "matches/${match.id}"
         return try {
             val uid = requireUserId()
+            if (match.isDuel) {
+                db.selectDuelColor(match.id, uid, color)
+                return Result.success(Unit)
+            }
             check(match.hostUid == uid) { "Apenas o anfitrião pode configurar lugares." }
             val parsed = match.parsedSlots().toMutableList()
             val idx = parsed.indexOfFirst { it.color == color }
@@ -966,12 +975,13 @@ class OnlineMatchRepository(
             check(match.hostUid == uid) { "Apenas o anfitrião pode iniciar a partida." }
             val activeCount = match.parsedSlots().count { it.control != PlayerControl.OFF }
             require(activeCount >= 2) { "Ativa pelo menos 2 jogadores ou bots para começar." }
+            if (match.isDuel) require(match.memberUids.size == 2 && match.duelReadyUids.toSet() == match.memberUids.toSet()) { "Aguarda que o adversário confirme a cor." }
 
             db.collection("matches").document(match.id).update(
                 mapOf(
                     "status" to "PLAYING",
                     "pawns" to List(16) { -1L },
-                    "currentTurnIndex" to 0L,
+                    "currentTurnIndex" to if (match.isDuel) match.parsedSlots().filter { it.control == PlayerControl.HUMAN }.indexOfFirst { it.uid == uid }.coerceAtLeast(0).toLong() else 0L,
                     "phase" to TurnPhase.WAITING_FOR_ROLL.name,
                     "diceValue" to 6L,
                     "diceValue2" to 6L,
@@ -1058,7 +1068,7 @@ class OnlineMatchRepository(
             }
 
             val safeName = playerName.trim().ifBlank { "Jogador" }.take(14)
-            val stake = fresh.stakeChips.takeIf { it in ALLOWED_STAKES } ?: 0L
+            val stake = if (fresh.isDuel) fresh.stakeChips else fresh.stakeChips.takeIf { it in ALLOWED_STAKES } ?: 0L
             val previousSlots = fresh.parsedSlots()
             val requesterColor = previousSlots.firstOrNull { it.uid == uid }?.color ?: PlayerColor.RED
 
@@ -1091,7 +1101,7 @@ class OnlineMatchRepository(
                     "bonusOnCapture" to (fresh.rules["bonusOnCapture"] as? Boolean ?: true),
                     "safeStarsEnabled" to (fresh.rules["safeStarsEnabled"] as? Boolean ?: true),
                     "diceCupMode" to (fresh.rules["diceCupMode"] as? Boolean ?: true)
-                ),
+                ) + if (fresh.isDuel) mapOf("mode" to "DUEL", "duelHostColor" to requesterColor.name) else emptyMap(),
                 "currentTurnIndex" to 0L,
                 "phase" to TurnPhase.WAITING_FOR_ROLL.name,
                 "diceValue" to 6L,
@@ -1108,7 +1118,7 @@ class OnlineMatchRepository(
                 "bannerIsCapture" to false,
                 "createdAt" to now,
                 "updatedAt" to now
-            )
+            ) + if (fresh.isDuel) mapOf("duelReadyUids" to listOf(uid)) else emptyMap()
 
             val batch = db.batch()
             if (stake > 0L) {
@@ -1125,7 +1135,7 @@ class OnlineMatchRepository(
                     )
                 }
                 val newChips = currentChips - stake
-                batch.update(userRef, mapOf("chips" to newChips, "updatedAt" to now))
+                batch.update(userRef, mapOf("chips" to newChips, "updatedAt" to now) + if (fresh.isDuel) mapOf("lastStakeMatchId" to rematchRef.id) else emptyMap())
                 val publicRef = db.collection("playerProfiles").document(uid)
                 if (publicRef.get().await().exists()) {
                     batch.update(publicRef, mapOf("chips" to newChips, "updatedAt" to now))
@@ -1166,6 +1176,10 @@ class OnlineMatchRepository(
             val fresh = freshSnap.toObject(OnlineMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: match
 
+            if (fresh.status == "PLAYING" && fresh.isDuel && uid in fresh.memberUids) {
+                db.refreshDuelPresence(fresh.id, uid, leave = true)
+                return Result.success(Unit)
+            }
             if (fresh.status == "WAITING" && fresh.hostUid == uid) {
                 if (fresh.stakeChips > 0L && fresh.memberUids.size > 1) {
                     return Result.failure(
@@ -1176,7 +1190,7 @@ class OnlineMatchRepository(
                     val userRef = db.collection("users").document(uid)
                     val userSnap = userRef.get().await()
                     val currentChips = userSnap.getLong("chips") ?: 0L
-                    val newChips = (currentChips + fresh.stakeChips).coerceAtMost(MAX_CHIPS)
+                    val newChips = currentChips + fresh.stakeChips
                     val now = FieldValue.serverTimestamp()
                     val batch = db.batch()
                     batch.delete(matchRef)
@@ -1206,7 +1220,7 @@ class OnlineMatchRepository(
                     val userRef = db.collection("users").document(uid)
                     val userSnap = userRef.get().await()
                     val currentChips = userSnap.getLong("chips") ?: 0L
-                    val newChips = (currentChips + fresh.stakeChips).coerceAtMost(MAX_CHIPS)
+                    val newChips = currentChips + fresh.stakeChips
                     val now = FieldValue.serverTimestamp()
                     val batch = db.batch()
                     batch.update(
@@ -1220,7 +1234,7 @@ class OnlineMatchRepository(
                             "bannerColor" to PlayerColor.RED.name,
                             "bannerIsCapture" to false,
                             "updatedAt" to now
-                        )
+                        ) + if (fresh.isDuel) mapOf("duelReadyUids" to listOf(fresh.hostUid)) else emptyMap()
                     )
                     batch.update(
                         userRef,
@@ -1244,7 +1258,7 @@ class OnlineMatchRepository(
                             "bannerColor" to PlayerColor.RED.name,
                             "bannerIsCapture" to false,
                             "updatedAt" to FieldValue.serverTimestamp()
-                        )
+                        ) + if (fresh.isDuel) mapOf("duelReadyUids" to listOf(fresh.hostUid)) else emptyMap()
                     ).await()
                 }
             }
@@ -1272,7 +1286,8 @@ class OnlineMatchRepository(
             val userRef = db.collection("users").document(uid)
             val userSnap = userRef.get().await()
             val currentChips = userSnap.getLong("chips") ?: 0L
-            val newChips = (currentChips + match.potChips).coerceAtMost(MAX_CHIPS)
+            val newChips = currentChips + match.potChips
+            require(newChips <= MAX_CHIPS) { "Limite técnico do saldo atingido; prémio ainda não reclamado." }
             val now = FieldValue.serverTimestamp()
             val batch = db.batch()
             batch.set(
@@ -1597,7 +1612,7 @@ class OnlineMatchRepository(
         const val ADMIN_EMAIL = "bytekwanza@gmail.com"
         const val STARTER_CHIPS = 1000L
         const val DAILY_BONUS_CHIPS = 250L
-        const val MAX_CHIPS = 10_000_000L
+        const val MAX_CHIPS = 1_000_000_000_000L
         val ALLOWED_STAKES = listOf(0L, 50L, 100L, 250L, 500L)
 
         fun friendCodeForUid(uid: String): String {

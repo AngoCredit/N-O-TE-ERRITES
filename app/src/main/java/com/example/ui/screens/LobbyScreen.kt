@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import com.example.ui.components.NteDuelStakeField
+import com.example.ui.components.NteDuelSelector
+import com.example.ui.components.NteCoinSettings
+import com.example.data.isDuel
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -162,7 +166,7 @@ fun LobbyScreen(
     onRemoveFriendship: (String) -> Unit,
     onInviteFriendToPlay: (friendUid: String, friendName: String) -> Unit,
     onRespondGameInvite: (GameInvite, Boolean) -> Unit,
-    onCreateOnlineRoom: (publicRoom: Boolean) -> Unit,
+    onCreateOnlineRoom: (publicRoom: Boolean, stake: Long, duel: Boolean, hostColor: PlayerColor) -> Unit,
     onJoinByCode: (String) -> Unit,
     onJoinPublicRoom: (OnlineMatch) -> Unit,
     onOpenMyMatch: (String) -> Unit,
@@ -182,6 +186,9 @@ fun LobbyScreen(
     var showAdminDialog by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Mesas, 1 = Amigos, 2 = Local
     var inviteCodeInput by remember { mutableStateOf("") }
+    var duelMode by remember { mutableStateOf(false) }
+    var duelColor by remember { mutableStateOf(PlayerColor.RED) }
+    var duelStake by remember { mutableStateOf("0") }
     val pendingFriendReqCount = ((friendshipsState as? UiState.Success)?.data ?: emptyList())
         .count { it.status == "PENDING" && it.recipientUid == currentUserId }
     val pendingInvites = (incomingInvitesState as? UiState.Success)?.data.orEmpty()
@@ -517,6 +524,7 @@ fun LobbyScreen(
 
                     // Virtual chips wallet & daily free bonus
                     item {
+                        NteCoinSettings()
                         VirtualChipsWalletCard(
                             chips = myChips,
                             lastDailyBonusAt = loadedProfile?.lastDailyBonusAt,
@@ -658,18 +666,17 @@ fun LobbyScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 color = CreamText
                             )
-                            StakeSelectorSection(
-                                selectedStake = selectedStakeChips,
-                                availableChips = myChips,
-                                onSelectStake = onSelectStakeChips
-                            )
-                            val canAffordStake = myChips >= selectedStakeChips
+                            NteDuelSelector(duelMode, duelColor, { duelMode = it }, { duelColor = it })
+                            if (duelMode) NteDuelStakeField(myChips, duelStake, { duelStake = it })
+                            else StakeSelectorSection(selectedStakeChips, myChips, onSelectStakeChips)
+                            val chosenStake = if (duelMode) duelStake.toLongOrNull() ?: -1L else selectedStakeChips
+                            val canAffordStake = chosenStake in 0L..myChips
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Button(
-                                    onClick = { onCreateOnlineRoom(false) },
+                                    onClick = { onCreateOnlineRoom(false, chosenStake, duelMode, duelColor) },
                                     enabled = !onlineBusy && canAffordStake,
                                     modifier = Modifier
                                         .weight(1f)
@@ -686,7 +693,7 @@ fun LobbyScreen(
                                     Text("Por Convite", fontWeight = FontWeight.Bold)
                                 }
                                 Button(
-                                    onClick = { onCreateOnlineRoom(true) },
+                                    onClick = { onCreateOnlineRoom(true, chosenStake, duelMode, duelColor) },
                                     enabled = !onlineBusy && canAffordStake,
                                     modifier = Modifier
                                         .weight(1f)
@@ -788,7 +795,7 @@ fun LobbyScreen(
                                     }
                                 }
                             } else {
-                                items(waitingPublicRoomsState.data, key = { "pub_${it.id}" }) { match ->
+                                items(waitingPublicRoomsState.data.filter { !it.isDuel || it.memberUids.size < 2 }, key = { "pub_${it.id}" }) { match ->
                                     OnlineRoomListItem(
                                         match = match,
                                         actionLabel = "Entrar",
@@ -1197,7 +1204,7 @@ private fun OnlineRoomListItem(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Código ${match.inviteCode} • $occupied/4 jogadores • ${if (match.status == "PLAYING") "Em jogo" else "A aguardar"}",
+                text = "Código ${match.inviteCode} • $occupied/${if (match.isDuel) 2 else 4} jogadores • ${if (match.status == "PLAYING") "Em jogo" else "A aguardar"}",
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                 color = MutedTanText,
                 maxLines = 1,
@@ -1221,7 +1228,7 @@ private fun OnlineRoomListItem(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${formatChips(match.stakeChips)} fichas • Pote ${formatChips(match.potChips)}",
+                        text = "${formatChips(match.stakeChips)} • Pote ${formatChips(match.potChips)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = BrassGold,
                         fontWeight = FontWeight.Bold

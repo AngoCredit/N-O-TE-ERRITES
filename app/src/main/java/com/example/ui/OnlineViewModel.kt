@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.data.isDuel
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -272,7 +273,7 @@ class OnlineViewModel(
                     lastBannerId = bannerId
                     if (gameState.eventBanner.isCapture) soundManager.playCapture()
                 }
-                if (match.status == "FINISHED" && outcomeRecordedForMatchId != match.id) {
+                if (match.status == "FINISHED" && match.duelEndReason != "BOTH_OFFLINE" && outcomeRecordedForMatchId != match.id) {
                     outcomeRecordedForMatchId = match.id
                     soundManager.playVictory()
                     val won = match.winnerUid == currentUserId
@@ -801,6 +802,10 @@ class OnlineViewModel(
     }
 
     fun closeMatchView() {
+        val leaving = activeMatch.value
+        if (leaving?.isDuel == true && leaving.status == "PLAYING") {
+            viewModelScope.launch { repository.leaveOrCancelWaitingMatch(leaving) }
+        }
         liveVoiceManager?.stop()
         botJob?.cancel()
         soundManager.updateFinalStretchTension(false)
@@ -811,12 +816,14 @@ class OnlineViewModel(
         publicRoom: Boolean,
         rules: GameRules,
         stakeChips: Long = _selectedStakeChips.value,
+        duel: Boolean = false,
+        hostColor: PlayerColor = PlayerColor.RED,
         onCreated: (String) -> Unit
     ) {
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
-            val res = repository.createMatchRoom(currentUserName, publicRoom, rules, stakeChips)
+            val res = repository.createMatchRoom(currentUserName, publicRoom, rules, stakeChips, duel, hostColor)
             _isBusy.value = false
             res.onSuccess { matchId ->
                 _activeMatchId.value = matchId

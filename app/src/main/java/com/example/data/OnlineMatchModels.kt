@@ -176,6 +176,8 @@ data class OnlineMatch(
     val finishedColors: List<String> = emptyList(),
     val winnerUid: String? = null,
     val rematchMatchId: String? = null,
+    val duelReadyUids: List<String> = emptyList(),
+    val duelEndReason: String? = null,
     val bannerMessage: String = "",
     val bannerColor: String = PlayerColor.RED.name,
     val bannerIsCapture: Boolean = false,
