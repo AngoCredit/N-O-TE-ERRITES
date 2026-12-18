@@ -389,6 +389,8 @@ fun LobbyScreen(
                 }
             }
 
+            NteLegalMenu()
+
             // Mode Tabs: Mesas vs Amigos vs Local
             Row(
                 modifier = Modifier

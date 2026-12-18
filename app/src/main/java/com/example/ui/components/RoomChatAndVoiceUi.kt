@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.Manifest
+import com.example.BuildConfig
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -219,7 +220,9 @@ fun RoomVoiceBar(
             ) {
                 Icon(
                     imageVector = if (isRecording) Icons.Filled.Stop else Icons.Filled.Mic,
-                    contentDescription = if (isRecording) "Enviar áudio" else "Falar no microfone",
+                    contentDescription = if (BuildConfig.VOICE_LIVE_ENABLED) {
+                        if (isRecording) "Fechar microfone" else "Abrir microfone"
+                    } else if (isRecording) "Enviar áudio" else "Falar no microfone",
                     tint = if (isRecording) Color.White else BrassGold,
                     modifier = Modifier.size(18.dp)
                 )
@@ -227,9 +230,9 @@ fun RoomVoiceBar(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = when {
-                    isRecording -> "A gravar… Toca p/ enviar"
+                    isRecording -> if (BuildConfig.VOICE_LIVE_ENABLED) "Microfone aberto · Em direto" else "A gravar… Toca p/ enviar"
                     activeSpeakerName != null -> "$activeSpeakerName está a falar…"
-                    else -> "Microfone da Mesa"
+                    else -> if (BuildConfig.VOICE_LIVE_ENABLED) "Microfone desligado" else "Microfone da Mesa"
                 },
                 style = MaterialTheme.typography.labelLarge,
                 color = CreamText,
@@ -239,7 +242,7 @@ fun RoomVoiceBar(
             )
         }
 
-        if (isRecording) {
+        if (isRecording && !BuildConfig.VOICE_LIVE_ENABLED) {
             IconButton(
                 onClick = onCancelRecording,
                 modifier = Modifier

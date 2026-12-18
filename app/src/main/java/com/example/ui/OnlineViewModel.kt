@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.TabletopSoundManager
+import com.example.BuildConfig
+import com.example.audio.LiveVoiceManager
 import com.example.audio.VoiceTableManager
 import com.example.data.Friendship
 import com.example.data.GameInvite
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -98,10 +101,13 @@ class OnlineViewModel(
     private val _activeEmojiBursts = MutableStateFlow<List<ActiveEmojiBurst>>(emptyList())
     val activeEmojiBursts: StateFlow<List<ActiveEmojiBurst>> = _activeEmojiBursts.asStateFlow()
 
-    val isMicRecording: StateFlow<Boolean> = voiceManager.isRecording
-    val micLevel: StateFlow<Float> = voiceManager.micLevel
-    val activeSpeakerUid: StateFlow<String?> = voiceManager.activeSpeakerUid
-    val activeSpeakerName: StateFlow<String?> = voiceManager.activeSpeakerName
+    private val voiceForeground = MutableStateFlow(false)
+    private val liveVoiceManager = if (BuildConfig.VOICE_LIVE_ENABLED && appCtx != null)
+        LiveVoiceManager(appCtx, currentUserId) { _errorMessage.value = it } else null
+    val isMicRecording: StateFlow<Boolean> = liveVoiceManager?.micEnabled ?: voiceManager.isRecording
+    val micLevel: StateFlow<Float> = liveVoiceManager?.micLevel ?: voiceManager.micLevel
+    val activeSpeakerUid: StateFlow<String?> = liveVoiceManager?.activeSpeakerUid ?: voiceManager.activeSpeakerUid
+    val activeSpeakerName: StateFlow<String?> = liveVoiceManager?.activeSpeakerName ?: voiceManager.activeSpeakerName
 
     private val _selectedStakeChips = MutableStateFlow(0L)
     val selectedStakeChips: StateFlow<Long> = _selectedStakeChips.asStateFlow()
@@ -302,8 +308,14 @@ class OnlineViewModel(
             }
         }
 
-        // Watch incoming voice clips for the active match (skip historical clips on join)
-        viewModelScope.launch {
+        // Live voice is used exclusively when enabled. The server independently authorizes each room.
+        if (liveVoiceManager != null) {
+            viewModelScope.launch {
+                combine(activeMatch, _activeMatchId, voiceForeground) { match, id, visible ->
+                    if (visible && match?.id == id) match else null
+                }.collect { match -> liveVoiceManager.updateRoom(match) }
+            }
+        } else viewModelScope.launch {
             var seededMatchId: String? = null
             _activeMatchId
                 .flatMapLatest { matchId ->
@@ -499,7 +511,17 @@ class OnlineViewModel(
         }
     }
 
+    fun setVoiceForeground(visible: Boolean) {
+        if (liveVoiceManager == null) return
+        voiceForeground.value = visible
+        if (!visible) liveVoiceManager.stop()
+    }
+
     fun startVoiceRecording() {
+        liveVoiceManager?.let {
+            if (!it.openMic()) _errorMessage.value = "Voz em direto indisponível. Aguarda a ligação de outro jogador."
+            return
+        }
         val started = voiceManager.startRecording(onMaxDurationReached = {
             stopAndSendVoiceRecording()
         })
@@ -509,6 +531,7 @@ class OnlineViewModel(
     }
 
     fun stopAndSendVoiceRecording() {
+        liveVoiceManager?.let { it.closeMic(); return }
         val match = activeMatch.value ?: run {
             voiceManager.cancelRecording()
             return
@@ -525,12 +548,14 @@ class OnlineViewModel(
     }
 
     fun cancelVoiceRecording() {
+        liveVoiceManager?.let { it.closeMic(); return }
         voiceManager.cancelRecording()
     }
 
     fun toggleVoiceSpeaker() {
         val next = !_voiceSpeakerEnabled.value
         _voiceSpeakerEnabled.value = next
+        liveVoiceManager?.let { it.setSpeaker(next); return }
         voiceManager.speakerEnabled = next
         if (!next) {
             voiceManager.stopPlayback()
@@ -776,6 +801,7 @@ class OnlineViewModel(
     }
 
     fun closeMatchView() {
+        liveVoiceManager?.stop()
         botJob?.cancel()
         soundManager.updateFinalStretchTension(false)
         _activeMatchId.value = null
@@ -1342,6 +1368,7 @@ class OnlineViewModel(
     }
 
     override fun onCleared() {
+        liveVoiceManager?.release()
         soundManager.release()
         voiceManager.release()
         super.onCleared()

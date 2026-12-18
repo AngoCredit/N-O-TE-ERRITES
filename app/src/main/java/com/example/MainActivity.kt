@@ -6,9 +6,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -19,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -28,6 +33,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.auth.authStateFlow
 import com.example.auth.signOut
+import com.example.notifications.GameNotifications
+import com.example.notifications.NotificationPreference
 import com.example.data.OnlineMatchRepository
 import com.example.ui.GameViewModel
 import com.example.ui.OnlineViewModel
@@ -193,7 +200,9 @@ private fun AuthenticatedApp(
         startDestination = ROUTE_LOBBY
     ) {
         composable(ROUTE_LOBBY) {
-            LobbyScreen(
+            Column(Modifier.fillMaxSize()) {
+              Box(Modifier.weight(1f)) {
+                LobbyScreen(
                 currentUserId = user.uid,
                 userName = displayName,
                 isAdmin = isAdmin,
@@ -260,6 +269,7 @@ private fun AuthenticatedApp(
                 },
                 onSignOut = {
                     scope.launch {
+                        GameNotifications.disable(context.applicationContext, user.uid)
                         onlineViewModel.markOfflineBeforeSignOut()
                         signOut(credentialManager = credentialManager, scope = scope)
                     }
@@ -277,7 +287,10 @@ private fun AuthenticatedApp(
                     gameViewModel.startNewMatch()
                     navController.navigate(ROUTE_GAME)
                 }
-            )
+                )
+              }
+              NotificationPreference(user.uid, user.isEmailVerified)
+            }
         }
 
         composable(ROUTE_GAME) {
@@ -297,6 +310,24 @@ private fun AuthenticatedApp(
         }
 
         composable(ROUTE_ONLINE_ROOM) {
+            val owner = LocalLifecycleOwner.current
+            DisposableEffect(onlineViewModel, owner) {
+                val lifecycle = owner.lifecycle
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> onlineViewModel.setVoiceForeground(true)
+                        Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY ->
+                            onlineViewModel.setVoiceForeground(false)
+                        else -> Unit
+                    }
+                }
+                lifecycle.addObserver(observer)
+                onlineViewModel.setVoiceForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                onDispose {
+                    lifecycle.removeObserver(observer)
+                    onlineViewModel.setVoiceForeground(false)
+                }
+            }
             val boardState = activeMatch?.let { onlineViewModel.effectiveBoardState(it) }
             OnlineRoomScreen(
                 match = activeMatch,
