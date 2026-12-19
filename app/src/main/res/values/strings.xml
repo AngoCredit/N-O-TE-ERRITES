@@ -47,9 +47,9 @@
     <string name="cd_restart">Reiniciar partida</string>
     <string name="cd_lobby_hero">Ilustração de tabuleiro Não te errites</string>
     <string name="cd_app_logo">Logo Não te errites</string>
-    <string name="facebook_app_id">1230381619513869</string>
-    <string name="fb_login_protocol_scheme">fb1230381619513869</string>
-    <string name="facebook_client_token">81f13927b56c79e75060e675bb3f55f1</string>
+
+
+
     <string name="share_apk_title">Partilhar APK do Jogo</string>
     <string name="share_apk_subtitle">Envia o instalador por WhatsApp, Bluetooth ou Telegram</string>
     <string name="share_apk_button">Partilhar APK</string>

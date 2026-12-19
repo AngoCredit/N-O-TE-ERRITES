@@ -1,3 +1,5 @@
+// NTE_VOICE_DIAG_132
+// NTE_VOICE_RESUME_133
 package com.example.audio
 
 import com.google.firebase.auth.FirebaseAuth
@@ -10,6 +12,9 @@ import java.net.URL
 import java.net.URLEncoder
 
 /** Temporary SDP/presence via authenticated HTTPS; never persist or log payloads. */
+internal class VoiceSignalHttpException(val status: Int) :
+    java.io.IOException("Sinalização de voz indisponível.")
+
 internal class VoiceSignalClient {
     suspend fun request(uid: String, room: String, body: JSONObject): JSONObject {
         val user = requireNotNull(FirebaseAuth.getInstance().currentUser)
@@ -33,8 +38,12 @@ internal class VoiceSignalClient {
                 connection.setFixedLengthStreamingMode(requestBytes.size)
                 connection.outputStream.use { it.write(requestBytes) }
                 val status = connection.responseCode
-                if (status != 200 || body.optString("op") == "join") android.util.Log.i("NTEVoice", "Signalling HTTP $status")
-                check(status == 200) { "Sinalização de voz indisponível." }
+                val op = body.optString("op")
+                // Only known operation names and status codes; never log UID, auth or request/response data.
+                if (status != 200 || op == "join" || op == "send") {
+                    android.util.Log.i("NTEVoice", "Signalling HTTP $status op=" + (if (op in listOf("join", "poll", "send", "leave")) op else "unknown"))
+                }
+                if (status != 200) throw VoiceSignalHttpException(status)
                 val bytes = connection.inputStream.use { input ->
                     val buffer = ByteArray(4096)
                     val output = java.io.ByteArrayOutputStream()

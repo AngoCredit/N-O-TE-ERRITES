@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.naoteerrites.vkpzqw"
     minSdk = 24
     targetSdk = 36
-    versionCode = 5
-    versionName = "1.3.0"
+    versionCode = 8
+    versionName = "1.3.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -118,7 +118,7 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
-  implementation(libs.facebook.login)
+
   // implementation(libs.firebase.appcheck.recaptcha)
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)

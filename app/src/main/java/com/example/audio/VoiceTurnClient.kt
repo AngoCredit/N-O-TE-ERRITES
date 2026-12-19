@@ -1,3 +1,4 @@
+// NTE_VOICE_DIAG_132
 package com.example.audio
 
 import android.os.SystemClock
@@ -24,7 +25,12 @@ internal class VoiceTurnClient {
     suspend fun obtain(uid: String, room: String): Credentials {
         val user = FirebaseAuth.getInstance().currentUser
         require(user?.uid == uid)
-        cached?.let { if (cachedUid == uid && cachedRoom == room && SystemClock.elapsedRealtime() < it.renewAt) return it }
+        cached?.let {
+            if (cachedUid == uid && cachedRoom == room && SystemClock.elapsedRealtime() < it.renewAt) {
+                android.util.Log.i("NTEVoice", "TURN credential cache hit")
+                return it
+            }
+        }
         val token = requireNotNull(user?.getIdToken(false)?.await()?.token)
         val credentials = withContext(Dispatchers.IO) {
             val url = URL("https://bytekwanzagame1admin.vercel.app/api/voice-turn?matchId=" +

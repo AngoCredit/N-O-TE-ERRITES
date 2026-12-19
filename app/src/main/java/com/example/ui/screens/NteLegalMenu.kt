@@ -1,3 +1,4 @@
+// NTE_VISUAL_131
 package com.example.ui.screens
 
 import android.widget.Toast
@@ -37,9 +38,13 @@ fun NteLegalMenu() {
         }
     }
 
+    TextButton(onClick = { openLink("$LEGAL_BASE/privacidade.html") },
+        modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+        Text("Política de Privacidade")
+    }
     TextButton(onClick = { showMenu = true },
         modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 8.dp)) {
-        Text("Privacidade e suporte")
+        Text("Suporte e eliminação de conta")
     }
 
     if (showMenu) {

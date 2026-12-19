@@ -1,5 +1,7 @@
+// NTE_VISUAL_131
 package com.example.ui.components
 
+import androidx.compose.ui.graphics.Brush
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -58,7 +60,9 @@ fun PlayerAvatar(
         .size(size)
         .clip(CircleShape)
         .background(fallbackColor)
-        .border(borderWidth, borderColor, CircleShape)
+        .border(borderWidth,
+            Brush.linearGradient(listOf(Color(0xFFFFE1A3), borderColor, Color(0xFF99613B), borderColor)),
+            CircleShape)
         .let { m -> if (onClick != null) m.clickable(onClick = onClick) else m }
 
     Box(

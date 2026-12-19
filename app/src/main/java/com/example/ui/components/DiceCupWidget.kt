@@ -1,3 +1,4 @@
+// NTE_VISUAL_131
 package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -110,12 +111,12 @@ fun DiceCupControl(
             .clip(RoundedCornerShape(22.dp))
             .background(
                 Brush.horizontalGradient(
-                    listOf(WoodCard, WoodElevated)
+                    listOf(Color(0xFF1F3633), Color(0xFF17242E))
                 )
             )
             .border(
                 width = 2.dp,
-                color = if (canRoll) currentColor.primaryColor else currentColor.primaryColor.copy(alpha = 0.45f),
+                color = if (canRoll) BrassGold else currentColor.primaryColor.copy(alpha = 0.65f),
                 shape = RoundedCornerShape(22.dp)
             )
             .clickable(

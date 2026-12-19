@@ -1,5 +1,11 @@
+// NTE_VISUAL_131
 package com.example.ui.screens
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.example.ui.components.NteVictoryMedallion
+import com.example.ui.components.nteResultGradient
+import com.example.ui.components.nteTableGradient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -114,7 +120,7 @@ fun GameScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(WoodDark.copy(alpha = 0.68f))
+                .background(nteTableGradient())
         )
 
         BoxWithConstraints(
@@ -428,10 +434,13 @@ private fun PlayerMiniCard(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (isTurn) player.color.primaryColor.copy(alpha = 0.24f) else WoodCard.copy(alpha = 0.85f))
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                        if (isTurn) listOf(player.color.darkColor, Color(0xFF202C30))
+                        else listOf(Color(0xFF30423F), Color(0xFF18252C))
+                    ))
             .border(
                 width = if (isTurn) 2.dp else 1.dp,
-                color = if (isTurn) player.color.primaryColor else WoodElevated,
+                color = if (isTurn) BrassGold else WoodElevated,
                 shape = RoundedCornerShape(14.dp)
             )
             .padding(horizontal = 8.dp, vertical = 7.dp),
@@ -483,33 +492,18 @@ private fun VictoryPodiumDialog(
     Dialog(onDismissRequest = {}) {
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = WoodCard,
+            color = Color(0xFF18252C),
             tonalElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .border(2.dp, BrassGold, RoundedCornerShape(26.dp))
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier.background(nteResultGradient()).verticalScroll(rememberScrollState()).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(listOf(BrassGold, FeltEmerald))
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.EmojiEvents,
-                        contentDescription = null,
-                        tint = WoodDark,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
+                NteVictoryMedallion()
 
                 Text(
                     text = stringResource(R.string.victory_title),
@@ -533,7 +527,7 @@ private fun VictoryPodiumDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(WoodElevated)
+                                .background(Color(0xFF2A3D3C))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween

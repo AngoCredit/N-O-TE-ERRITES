@@ -39,6 +39,7 @@ import com.example.data.OnlineMatchRepository
 import com.example.ui.GameViewModel
 import com.example.ui.OnlineViewModel
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.NteAccountGate
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.LobbyScreen
 import com.example.ui.screens.OnlineRoomScreen
@@ -79,7 +80,7 @@ fun NaoTeErritesRoot() {
         AuthScreen(onAuthSuccess = {})
     } else {
         key(user.uid) {
-            AuthenticatedApp(user = user)
+            NteAccountGate(user) { readyUser -> AuthenticatedApp(user = readyUser) }
         }
     }
 }

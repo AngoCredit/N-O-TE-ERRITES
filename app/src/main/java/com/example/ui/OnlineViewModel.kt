@@ -1,3 +1,5 @@
+// NTE_VOICE_DIAG_132
+// NTE_VOICE_RESUME_133
 package com.example.ui
 
 import com.example.data.isDuel
@@ -104,7 +106,10 @@ class OnlineViewModel(
 
     private val voiceForeground = MutableStateFlow(false)
     private val liveVoiceManager = if (BuildConfig.VOICE_LIVE_ENABLED && appCtx != null)
-        LiveVoiceManager(appCtx, currentUserId) { _errorMessage.value = it } else null
+        LiveVoiceManager(appCtx, currentUserId) { message ->
+            if (message.isNotEmpty()) _errorMessage.value = message
+            else if (_errorMessage.value?.startsWith("Voz em direto indisponível.") == true) _errorMessage.value = null
+        } else null
     val isMicRecording: StateFlow<Boolean> = liveVoiceManager?.micEnabled ?: voiceManager.isRecording
     val micLevel: StateFlow<Float> = liveVoiceManager?.micLevel ?: voiceManager.micLevel
     val activeSpeakerUid: StateFlow<String?> = liveVoiceManager?.activeSpeakerUid ?: voiceManager.activeSpeakerUid
@@ -513,9 +518,19 @@ class OnlineViewModel(
     }
 
     fun setVoiceForeground(visible: Boolean) {
-        if (liveVoiceManager == null) return
+        val manager = liveVoiceManager ?: return
+        val changed = voiceForeground.value != visible
         voiceForeground.value = visible
-        if (!visible) liveVoiceManager.stop()
+        if (!visible) {
+            // Preserve full shutdown on lock, background and exit. Never capture audio in background.
+            manager.stop()
+            if (changed) Log.i("NTEVoice", "Voice foreground paused")
+        } else if (changed) {
+            // Start immediately from the current room; the existing flow still observes future changes.
+            Log.i("NTEVoice", "Voice foreground resumed")
+            val match = activeMatch.value
+            manager.updateRoom(match?.takeIf { it.id == _activeMatchId.value })
+        }
     }
 
     fun startVoiceRecording() {

@@ -1,3 +1,4 @@
+// NTE_ACCESS_131
 package com.example.ui.screens
 
 import androidx.compose.foundation.Image
@@ -36,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,20 +55,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import android.util.Log
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.runtime.DisposableEffect
 import androidx.credentials.CredentialManager
 import com.example.R
-import com.example.auth.attemptAutoSignIn
-import com.example.auth.handleFacebookAccessToken
 import com.example.auth.onGoogleSignInClicked
-import com.facebook.AccessToken
-import com.facebook.CallbackManager
-import com.facebook.FacebookCallback
-import com.facebook.FacebookException
-import com.facebook.login.LoginManager
-import com.facebook.login.LoginResult
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.CreamText
 import com.example.ui.theme.FeltEmerald
@@ -87,62 +76,8 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var isGoogleLoading by remember { mutableStateOf(false) }
-    var isFacebookLoading by remember { mutableStateOf(false) }
+    var isEmailBusy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    val callbackManager = remember { CallbackManager.Factory.create() }
-    val loginManager = remember { LoginManager.getInstance() }
-
-    DisposableEffect(callbackManager) {
-        val callback = object : FacebookCallback<LoginResult> {
-            override fun onSuccess(result: LoginResult) {
-                handleFacebookAccessToken(
-                    accessToken = result.accessToken.token,
-                    onAuthSuccess = {
-                        isFacebookLoading = false
-                        onAuthSuccess()
-                    },
-                    onAuthError = { msg ->
-                        isFacebookLoading = false
-                        errorMessage = msg
-                    },
-                    scope = scope
-                )
-            }
-
-            override fun onCancel() {
-                isFacebookLoading = false
-            }
-
-            override fun onError(error: FacebookException) {
-                Log.e("AuthScreen", "Facebook SDK login failed: ${error.message}", error)
-                isFacebookLoading = false
-                val msg = error.localizedMessage ?: error.message ?: "Erro desconhecido"
-                errorMessage = "Erro no Facebook: $msg"
-            }
-        }
-        loginManager.registerCallback(callbackManager, callback)
-        onDispose {
-            loginManager.unregisterCallback(callbackManager)
-        }
-    }
-
-    val facebookContract = remember(loginManager, callbackManager) {
-        loginManager.createLogInActivityResultContract(callbackManager, null)
-    }
-    val facebookLauncher = rememberLauncherForActivityResult(
-        contract = facebookContract
-    ) {}
-
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
-    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
@@ -186,7 +121,7 @@ fun AuthScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(180.dp)
+                        .height(132.dp)
                         .clip(RoundedCornerShape(24.dp))
                         .border(2.dp, BrassGold.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
                 ) {
@@ -249,48 +184,10 @@ fun AuthScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Cadastro & Acesso Rápido",
+                            text = "Entrar ou criar conta",
                             style = MaterialTheme.typography.titleLarge,
                             color = CreamText
                         )
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(FeltEmerald),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Public, null, tint = BrassGold, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Salas online em tempo real com 2 a 4 jogadores",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MutedTanText
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(FeltEmerald),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.GroupAdd, null, tint = BrassGold, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Convites diretos por código para jogar com amigos",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MutedTanText
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(4.dp))
 
                         // Google Sign-In Button (Primary)
                         Button(
@@ -312,7 +209,7 @@ fun AuthScreen(
                                     onAuthCancelled = { isGoogleLoading = false }
                                 )
                             },
-                            enabled = !isGoogleLoading && !isFacebookLoading,
+                            enabled = !isGoogleLoading && !isEmailBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(54.dp)
@@ -345,64 +242,13 @@ fun AuthScreen(
                             }
                         }
 
-                        // Facebook Sign-In Button
-                        Button(
-                            onClick = {
-                                errorMessage = null
-                                isFacebookLoading = true
-                                try {
-                                    if (AccessToken.getCurrentAccessToken() != null) {
-                                        loginManager.logOut()
-                                    }
-                                    facebookLauncher.launch(listOf("public_profile"))
-                                } catch (e: Exception) {
-                                    Log.e("AuthScreen", "Unable to launch Facebook login", e)
-                                    isFacebookLoading = false
-                                    errorMessage = "Não foi possível abrir o login do Facebook: ${e.localizedMessage ?: e.message}"
-                                }
-                            },
-                            enabled = !isGoogleLoading && !isFacebookLoading,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("facebook_sign_in_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1877F2),
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            if (isFacebookLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(22.dp),
-                                    color = Color.White,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Text(
-                                    text = "f",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Continuar com Facebook",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                        NteLegalMenu()
 
-                        Text(
-                            text = "Entra com Google ou Facebook para jogar online e convidar amigos.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MutedTanText,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
+                        NteEmailAccessForm(
+                            enabled = !isGoogleLoading,
+                            onBusyChange = { isEmailBusy = it }
                         )
 
-                        NteLegalMenu()
 
                         errorMessage?.let { msg ->
                             Box(

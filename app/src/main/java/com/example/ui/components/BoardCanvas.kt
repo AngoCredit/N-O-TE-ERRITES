@@ -1,5 +1,8 @@
+// NTE_VISUAL_131
 package com.example.ui.components
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.geometry.CornerRadius
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -112,8 +115,11 @@ fun LudoBoardView(
             .aspectRatio(1f)
             .shadow(18.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(WoodCard)
-            .border(3.dp, BoardBorder, RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(listOf(Color(0xFFFFD998), Color(0xFF995329),
+                    Color(0xFFEAB875), Color(0xFF673A23)))
+            )
+            .border(1.5.dp, Color(0xFFF6D695), RoundedCornerShape(16.dp))
             .padding(4.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(IvoryBoard)
@@ -148,8 +154,8 @@ fun LudoBoardView(
             val w = size.width
             val h = size.height
 
-            // 1. Crisp white board canvas
-            drawRect(color = IvoryBoard)
+            // Original track geometry, warm enamel finish.
+            drawRect(color = Color(0xFFFFF8E9))
 
             // 2. Draw 4 styled corner yards matching the attachment layout
             drawStyledCornerYard(PlayerColor.RED, 0f, 0f, BoardGeometry.YARD_SIZE, w, h, textPaint)
@@ -289,16 +295,20 @@ private fun DrawScope.drawNormalizedCell(
     val width = cell.width * w
     val height = cell.height * h
 
+    val fill = cell.fillColor ?: IvoryBoard
     drawRect(
-        color = cell.fillColor ?: IvoryBoard,
+        brush = Brush.verticalGradient(
+            listOf(lerp(fill, Color.White, 0.13f), fill, lerp(fill, Color(0xFFB6A37B), 0.12f)),
+            startY = top, endY = top + height
+        ),
         topLeft = Offset(left, top),
         size = Size(width, height)
     )
     drawRect(
-        color = BoardBorder,
+        color = Color(0xFF605444),
         topLeft = Offset(left, top),
         size = Size(width, height),
-        style = Stroke(width = 1.dp.toPx())
+        style = Stroke(width = 0.85.dp.toPx())
     )
 
     val minDim = min(width, height)
@@ -343,7 +353,8 @@ private fun DrawScope.drawStyledCornerYard(
     // Base textured gradient matching the attachment corner panels
     drawRect(
         brush = Brush.linearGradient(
-            colors = listOf(color.yardColor, color.yardColor.copy(alpha = 0.85f), color.darkColor.copy(alpha = 0.8f)),
+            colors = listOf(lerp(color.primaryColor, Color.White, 0.14f),
+                color.primaryColor, color.darkColor),
             start = Offset(left, top),
             end = Offset(left + boxW, top + boxH)
         ),
@@ -351,7 +362,22 @@ private fun DrawScope.drawStyledCornerYard(
         size = Size(boxW, boxH)
     )
 
-    // Subtle diagonal glass sheen matching the attachment
+    // Inset lacquered panel; leave all 4 original sockets in place.
+    val inset = boxW * 0.035f
+    drawRoundRect(
+        color = color.darkColor.copy(alpha = 0.24f),
+        topLeft = Offset(left + inset, top + inset),
+        size = Size(boxW - inset * 2f, boxH - inset * 2f),
+        cornerRadius = CornerRadius(boxW * 0.075f)
+    )
+    drawRoundRect(
+        color = Color.White.copy(alpha = 0.22f),
+        topLeft = Offset(left + inset, top + inset),
+        size = Size(boxW - inset * 2f, boxH - inset * 2f),
+        cornerRadius = CornerRadius(boxW * 0.075f),
+        style = Stroke(width = 1.2.dp.toPx())
+    )
+    // Soft glass sheen
     val sheenPath = Path().apply {
         moveTo(left, top + boxH * 0.35f)
         lineTo(left + boxW * 0.65f, top)
@@ -373,12 +399,16 @@ private fun DrawScope.drawStyledCornerYard(
     val emblemRadius = boxW * 0.25f
 
     drawCircle(
-        color = Color.White.copy(alpha = 0.92f),
+        brush = Brush.linearGradient(listOf(Color(0xFFFFE7AC), Color(0xFF9B5B2B), BrassGold),
+            start = emblemCenter - Offset(emblemRadius, emblemRadius),
+            end = emblemCenter + Offset(emblemRadius, emblemRadius)),
         radius = emblemRadius,
         center = emblemCenter
     )
     drawCircle(
-        color = color.primaryColor,
+        brush = Brush.radialGradient(listOf(color.lightColor, color.primaryColor, color.darkColor),
+            center = emblemCenter - Offset(emblemRadius * 0.2f, emblemRadius * 0.25f),
+            radius = emblemRadius * 1.15f),
         radius = emblemRadius * 0.84f,
         center = emblemCenter
     )
@@ -406,7 +436,12 @@ private fun DrawScope.drawStyledCornerYard(
     val slotRadius = w * 0.022f
     BoardGeometry.BASE_SLOTS[color]?.forEach { pt ->
         val c = Offset(pt.xF * w, pt.yF * h)
-        drawCircle(color = Color.White, radius = slotRadius, center = c)
+        drawCircle(color = color.darkColor, radius = slotRadius, center = c)
+        drawCircle(
+            brush = Brush.radialGradient(listOf(Color(0xFF201D20), color.darkColor, color.primaryColor),
+                center = c - Offset(slotRadius * 0.15f, slotRadius * 0.3f), radius = slotRadius),
+            radius = slotRadius * 0.92f, center = c
+        )
         drawCircle(
             color = BoardBorder.copy(alpha = 0.45f),
             radius = slotRadius,
@@ -458,18 +493,23 @@ private fun DrawScope.drawTactilePawn(center: Offset, radius: Float, color: Play
         radius = radius,
         center = Offset(center.x, center.y + radius * 0.22f)
     )
-    drawCircle(color = color.darkColor, radius = radius, center = center)
+    drawCircle(
+        brush = Brush.linearGradient(
+            listOf(Color(0xFFFFE8B4), Color(0xFF9A5A2F), BrassGold),
+            start = center - Offset(radius, radius), end = center + Offset(radius, radius)
+        ), radius = radius, center = center
+    )
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(color.lightColor, color.primaryColor, color.darkColor),
             center = Offset(center.x - radius * 0.25f, center.y - radius * 0.25f),
             radius = radius * 1.3f
         ),
-        radius = radius * 0.88f,
+        radius = radius * 0.81f,
         center = center
     )
     drawCircle(
-        color = Color.White.copy(alpha = 0.90f),
+        color = Color(0xFFFFE6AB).copy(alpha = 0.92f),
         radius = radius * 0.46f,
         center = center,
         style = Stroke(width = radius * 0.14f)

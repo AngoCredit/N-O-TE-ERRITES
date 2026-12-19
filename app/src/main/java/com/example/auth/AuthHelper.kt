@@ -14,11 +14,8 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-import com.facebook.login.LoginManager
 import com.google.firebase.Firebase
-import com.google.firebase.auth.FacebookAuthProvider
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -145,39 +142,6 @@ fun onGoogleSignInClicked(
     }
 }
 
-fun handleFacebookAccessToken(
-    accessToken: String,
-    onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit,
-    scope: CoroutineScope
-) {
-    scope.launch {
-        try {
-            val credential = FacebookAuthProvider.getCredential(accessToken)
-            Firebase.auth.signInWithCredential(credential).await()
-            onAuthSuccess()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: FirebaseAuthUserCollisionException) {
-            Log.w(TAG, "Facebook account email collides with existing provider", e)
-            onAuthError("Este e-mail já está associado à tua conta Google. Toca em Continuar com Google para entrar.")
-        } catch (e: com.google.firebase.auth.FirebaseAuthException) {
-            Log.e(TAG, "Facebook Firebase auth error [${e.errorCode}]: ${e.message}", e)
-            val friendly = when (e.errorCode) {
-                "ERROR_OPERATION_NOT_ALLOWED" ->
-                    "O provedor Facebook não está ativado no Firebase Console (Authentication → Sign-in method → Facebook)."
-                "ERROR_INVALID_CREDENTIAL", "ERROR_INVALID_CUSTOM_TOKEN" ->
-                    "Credencial do Facebook inválida ou ID/Chave Secreta da app não correspondem no Firebase Console."
-                else -> e.localizedMessage ?: "Erro Firebase (${e.errorCode}) ao entrar com Facebook."
-            }
-            onAuthError(friendly)
-        } catch (e: Exception) {
-            Log.e(TAG, "Facebook Firebase credential exchange failed", e)
-            onAuthError(e.localizedMessage ?: "Falha ao autenticar conta Facebook no Firebase.")
-        }
-    }
-}
-
 fun signOut(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
@@ -189,11 +153,6 @@ fun signOut(
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to clear credential state: ${e.message}")
-            }
-            try {
-                LoginManager.getInstance().logOut()
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to log out Facebook LoginManager: ${e.message}")
             }
             Firebase.auth.signOut()
             onSignOutComplete()

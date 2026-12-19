@@ -1,5 +1,9 @@
+// NTE_VISUAL_131
 package com.example.ui.screens
 
+import com.example.ui.components.NteVictoryMedallion
+import com.example.ui.components.nteResultGradient
+import com.example.ui.components.nteTableGradient
 import com.example.ui.components.NteDuelConnection
 import com.example.ui.components.NteDuelHistory
 import com.example.ui.components.NteDuelColorPicker
@@ -201,7 +205,7 @@ fun OnlineRoomScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(WoodDark.copy(alpha = 0.72f))
+                .background(nteTableGradient())
         )
 
         if (match == null || boardState == null) {
@@ -987,15 +991,25 @@ private fun OnlinePlayingBoardView(
         Dialog(onDismissRequest = {}) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = WoodCard,
+                color = Color(0xFF18252C),
                 modifier = Modifier.fillMaxWidth().border(2.dp, BrassGold, RoundedCornerShape(24.dp))
             ) {
                 Column(
-                    modifier = Modifier.padding(22.dp),
+                    modifier = Modifier.background(nteResultGradient()).verticalScroll(rememberScrollState()).padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Filled.EmojiEvents, null, tint = BrassGold, modifier = Modifier.size(56.dp))
+                    if (match.duelEndReason != "BOTH_OFFLINE") {
+                        NteVictoryMedallion()
+                        PlayerAvatar(
+                            photoUrl = roomMemberProfiles[winner.uid]?.photoUrl,
+                            displayName = winner.name,
+                            size = 56.dp,
+                            borderColor = BrassGold,
+                            borderWidth = 2.dp,
+                            fallbackColor = winner.color.primaryColor
+                        )
+                    }
                     Text(if (match.duelEndReason == "BOTH_OFFLINE") "Partida cancelada" else stringResource(R.string.victory_title), style = MaterialTheme.typography.displayMedium, color = BrassGold)
                     Text(
                         text = when (match.duelEndReason) { "BOTH_OFFLINE" -> "Ambos perderam a ligação. Entradas devolvidas."; "FORFEIT" -> "${winner.name} venceu por abandono."; else -> stringResource(R.string.victory_subtitle, winner.name) },
@@ -1185,12 +1199,15 @@ private fun OnlinePlayerStrip(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (isTurn) player.color.primaryColor.copy(alpha = 0.25f) else WoodCard.copy(alpha = 0.85f))
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                        if (isTurn) listOf(player.color.darkColor, Color(0xFF202C30))
+                        else listOf(Color(0xFF30423F), Color(0xFF18252C))
+                    ))
                     .border(
                         if (isSpeaking || isTurn) 2.dp else 1.dp,
                         when {
                             isSpeaking -> FeltEmeraldLight
-                            isTurn -> player.color.primaryColor
+                            isTurn -> BrassGold
                             else -> WoodElevated
                         },
                         RoundedCornerShape(14.dp)

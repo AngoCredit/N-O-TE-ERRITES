@@ -1,5 +1,7 @@
+// NTE_VISUAL_131
 package com.example.ui.components
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -270,7 +272,14 @@ fun Dice3DCube(
                 lerp(base, IvoryCell, 0.15f)
             }.copy(alpha = contentAlpha)
 
-            drawPath(path = facePath, color = shadeColor)
+            drawPath(
+                path = facePath,
+                brush = Brush.linearGradient(
+                    listOf(lerp(shadeColor, Color.White.copy(alpha = contentAlpha), 0.32f),
+                        shadeColor, lerp(shadeColor, Color(0xFFBA9565).copy(alpha = contentAlpha), 0.21f)),
+                    start = face.corners[0], end = face.corners[2]
+                )
+            )
             drawPath(
                 path = facePath,
                 color = edgeStrokeColor,
