@@ -1009,7 +1009,8 @@ class OnlineMatchRepository(
     suspend fun syncGameState(
         matchId: String,
         newState: GameState,
-        winnerUid: String?
+        winnerUid: String?,
+        expectedMatch: OnlineMatch? = null
     ): Result<Unit> {
         val docPath = "matches/$matchId"
         return try {
@@ -1036,7 +1037,20 @@ class OnlineMatchRepository(
             if (winnerUid != null) {
                 payload["winnerUid"] = winnerUid
             }
-            db.collection("matches").document(matchId).update(payload).await()
+            val ref = db.collection("matches").document(matchId)
+            if (expectedMatch == null) {
+                ref.update(payload).await()
+            } else {
+                // Prevent two submissions from the same stale board snapshot.
+                // This is concurrency control, not a substitute for server-side game authority.
+                db.runTransaction { tx ->
+                    val fresh = tx.get(ref).toObject(OnlineMatch::class.java)
+                        ?: error("Partida não encontrada.")
+                    if (fresh != expectedMatch) error("O estado da partida mudou. Tenta novamente.")
+                    tx.update(ref, payload)
+                    Unit
+                }.await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

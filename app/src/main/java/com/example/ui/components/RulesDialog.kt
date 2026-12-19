@@ -70,7 +70,7 @@ fun RulesDialog(onDismiss: () -> Unit) {
                     icon = Icons.Filled.Casino,
                     accent = BrassGold,
                     title = "1. Dois Dados e Saída da Base",
-                    description = "Lança 2 dados em cada vez e escolhe qual jogar primeiro. Tira 6 (ou 1 no modo rápido) para sair da base para (F). Pares iguais dão jogada extra!"
+                    description = "Lança dois dados, toca no peão e escolhe um dos valores legais. Usa depois o outro dado no mesmo peão ou noutro. Tira 6 (ou 1 no modo rápido) para sair da base. As duplas dão jogada extra; à terceira dupla consecutiva perdes a vez e, se ainda tiveres três peões na base, o peão avançado regressa à base."
                 )
                 RuleGuideItem(
                     icon = Icons.Filled.FlashOn,
@@ -81,8 +81,8 @@ fun RulesDialog(onDismiss: () -> Unit) {
                 RuleGuideItem(
                     icon = Icons.Filled.Star,
                     accent = FeltEmerald,
-                    title = "3. FICHA Inviolável e Barreira de 2 Peões",
-                    description = "Na FICHA nunca se elimina! Em qualquer casa do percurso, 2 peões do mesmo jogador juntos formam barreira e bloqueiam a passagem dos oponentes."
+                    title = "3. Limite nas casas F e FICHA",
+                    description = "Na FICHA nunca se elimina. Nas casas F e FICHA só podem ficar dois peões no total, de qualquer cor. A regra de passagem mantém-se: dois peões da mesma cor formam uma barreira contra os adversários."
                 )
                 RuleGuideItem(
                     icon = Icons.Filled.EmojiEvents,

@@ -1,29 +1,32 @@
 # Não te errites — regras 1.5.0 (candidato isolado)
 
-Este módulo de domínio não está ligado à aplicação Android, às APIs de
-produção ou ao Firestore. A ramificação de desenvolvimento preserva a 1.4.1.
-Executar `node --test match-policy.test.mjs` nesta pasta. São 15 testes unitários
+Este módulo de domínio (temporizador e poderes) ainda não está ligado às APIs,
+à aplicação Android ou ao Firestore. A ramificação contém também a implementação
+candidata das três regras clássicas no motor Android, com testes locais próprios.
+Executar `node --test match-policy.test.mjs` nesta pasta. São 18 testes unitários
 da lógica pura; não cobrem autenticação, transações remotas nem interface.
 
-## Proposta a confirmar
+## Regras confirmadas
 - FICHA: limite total de dois peões na casa de chegada (qualquer cor). F
-  continua com regras atuais. Não substituir as regras de passagem/bloqueio.
+  tem o mesmo limite total de dois. Não substituir as regras de passagem/bloqueio.
 - Três duplas consecutivas, não necessariamente com o mesmo valor, fazem perder
   a vez; com exatamente três peões na base o único peão avançado regressa à base.
-  Peão já na meta nunca é penalizado. Se a regra de base for diferente, adaptar.
+  Peão já na meta nunca é penalizado.
 - Escolha de peça e dado: listar pares legais de peão e dado disponível; nunca
   aceitar um número arbitrário; consumir somente o dado escolhido, permitindo
   o outro movimento se legal. Bónus atuais mantidos.
 - Tempo é dinheiro: desafio de quatro minutos, pontuação acumulada por avanço
-  real, sem perda de pontos ao sofrer uma captura. Entrada 1 ponto (configurável),
-  bónus efetivamente percorridos contam. Empate por defeito, com desempate
-  opcional por peões chegados. O tempo é o do servidor, não o do telemóvel.
+  real, sem perda de pontos ao sofrer uma captura. Entrada da base vale zero;
+  bónus efetivamente percorridos contam. Aos 240 segundos: mais pontos, depois
+  mais peões na meta, depois o primeiro a chegar à meta entre os empatados.
+  Sem nenhuma chegada e persistindo igualdade, empate (proposta técnica).
+  Registar a ordem de chegada por transação, não por relógio do telemóvel.
 - Diamantes: 4, 8, 16, 32... por pessoa e partida; substituir o par de dados
   antes do primeiro movimento, sem bónus pendente. Não cobrar se insuficiente.
   Os lançamentos repetidos só alteram a sequência de duplas após aceitação.
 - Chapéu da bruxinha: consome um item; escudo de uma peça própria em jogo durante
-  três jogadas próprias concluídas, não de outros jogadores. A definir se a
-  jogada de ativação conta. O motor deve bloquear a captura da peça protegida
+  três jogadas próprias concluídas, não de outros jogadores. Neste módulo a
+  jogada de ativação conta se for concluída depois de ativar (decisão técnica). O motor deve bloquear a captura da peça protegida
   e decidir a legalidade de aterragem, sem criar benefícios de captura.
 
 ## Integração necessária antes de disponibilizar a jogadores
@@ -53,7 +56,9 @@ da lógica pura; não cobrem autenticação, transações remotas nem interface.
 6. Google Play: bens digitais normalmente utilizam Play Billing. WhatsApp para
    suporte. Não direcionar a edição Play a pagamento externo sem programa
    elegível e habilitado. Uma eventual edição APK fora da Play exige fluxo e
-   políticas próprios, sem atalhos dentro da edição Play.
+   políticas próprios, sem atalhos dentro da edição Play. O utilizador escolheu
+   edição APK independente; pedidos de compra pelo WhatsApp +351936924849 e
+   crédito manual após confirmação, além de campanhas gratuitas.
 7. Android: saldo/ícones visíveis, modal para escolher quantas casas e qual
    peça, contagem e pontuação reconciliadas com servidor, confirmação de custo
    antes de repetir dados, botão de chapéu com fumo verde estilizado e escudo
@@ -63,3 +68,14 @@ da lógica pura; não cobrem autenticação, transações remotas nem interface.
    reconexão, contagem após captura, último segundo, simultaneidade, ataques
    de manipulação de saldo/pontuação e resgate repetido, saldo insuficiente,
    falha de rede após débito, auditoria e autorização. Sem deploy até validar.
+
+## Estado da entrega Android
+
+O candidato 1.5.0 (11) inclui a mesa 1.4.1, a regra F/FICHA, a penalização das
+duplas e a escolha explícita de peão/dado, tanto no jogo local como no online.
+No online o cliente usa uma transação para não sobrescrever uma partida já
+alterada; não é um motor autoritativo. Só ensaiar online em salas privadas com
+todos os dispositivos na mesma versão, sem entradas de fichas. Não implantar
+em produção até implementar isolamento de protocolo e validação do servidor.
+O desafio cronometrado, a carteira, os efeitos dos poderes e o painel de
+crédito não são funcionalidades jogáveis desta compilação.

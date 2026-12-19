@@ -131,6 +131,7 @@ class OnlineViewModel(
     private var adminSearchJob: Job? = null
 
     private val _isRollingLocally = MutableStateFlow(false)
+    private var humanMoveInFlight = false
     private val _localRollDice = MutableStateFlow(6)
     private val _localRollDice2 = MutableStateFlow(6)
 
@@ -930,26 +931,32 @@ class OnlineViewModel(
         val state = match.toGameState()
         if (match.status != "PLAYING" || state.phase != TurnPhase.WAITING_FOR_ROLL) return
         if (state.currentPlayer.uid != currentUserId) return
-        if (_isRollingLocally.value) return
+        if (_isRollingLocally.value || humanMoveInFlight) return
 
         _errorMessage.value = null
         clearSocialNotice()
+        humanMoveInFlight = true
         viewModelScope.launch {
-            performOnlineRoll(match, state)
+            try { performOnlineRoll(match, state) }
+            finally { humanMoveInFlight = false }
         }
     }
 
-    fun onOnlinePawnClicked(pawn: Pawn) {
+    fun onOnlinePawnClicked(pawn: Pawn, dieIndex: Int? = null) {
         val match = activeMatch.value ?: return
         val state = match.toGameState()
         if (match.status != "PLAYING" || state.phase != TurnPhase.SELECTING_PAWN) return
-        if (state.currentPlayer.uid != currentUserId) return
-        if ((pawn.color to pawn.id) !in state.movablePawnKeys) return
-
+        if (state.currentPlayer.uid != currentUserId || humanMoveInFlight) return
+        val requested = if (state.activeBonusStep != null) null else dieIndex ?: state.selectedDieIndex
+        val choice = GameEngine.legalChoicesForPawn(state, pawn).firstOrNull { it.dieIndex == requested } ?: return
         _errorMessage.value = null
         clearSocialNotice()
+        humanMoveInFlight = true
         viewModelScope.launch {
-            performOnlineMove(match, state, pawn, isBot = false)
+            try {
+                performOnlineMove(match, state.copy(selectedDieIndex = choice.dieIndex ?: state.selectedDieIndex),
+                    pawn, isBot = false)
+            } finally { humanMoveInFlight = false }
         }
     }
 
@@ -957,7 +964,7 @@ class OnlineViewModel(
         val match = activeMatch.value ?: return
         val state = match.toGameState()
         if (match.status != "PLAYING" || state.phase != TurnPhase.SELECTING_PAWN) return
-        if (state.currentPlayer.uid != currentUserId) return
+        if (state.currentPlayer.uid != currentUserId || humanMoveInFlight) return
         if (state.pendingBonusSteps.isNotEmpty()) return
         if (dieIndex !in state.remainingDieIndices || dieIndex == state.selectedDieIndex) return
 
@@ -972,7 +979,7 @@ class OnlineViewModel(
                     accentColor = mover.color
                 )
             )
-            viewModelScope.launch { repository.syncGameState(match.id, updated, null) }
+            viewModelScope.launch { syncOnlineState(match, updated, null) }
             return
         }
 
@@ -980,7 +987,7 @@ class OnlineViewModel(
             selectedDieIndex = dieIndex,
             movablePawnKeys = movable.map { it.color to it.id }.toSet()
         )
-        viewModelScope.launch { repository.syncGameState(match.id, updated, null) }
+        viewModelScope.launch { syncOnlineState(match, updated, null) }
     }
 
     fun effectiveBoardState(match: OnlineMatch): GameState {
@@ -1014,8 +1021,8 @@ class OnlineViewModel(
                             performOnlineMove(latest, state, bonusPawn, isBot = true)
                         } else {
                             val nextIdx = GameEngine.nextActiveTurnIndex(state)
-                            repository.syncGameState(
-                                latest.id,
+                            syncOnlineState(
+                                latest,
                                 state.copy(
                                     currentTurnIndex = nextIdx,
                                     consecutiveSixes = 0,
@@ -1038,8 +1045,8 @@ class OnlineViewModel(
                             performOnlineMove(latest, state.copy(selectedDieIndex = chosenIdx), chosenPawn, isBot = true)
                         } else {
                             val nextIdx = GameEngine.nextActiveTurnIndex(state)
-                            repository.syncGameState(
-                                latest.id,
+                            syncOnlineState(
+                                latest,
                                 state.copy(
                                     currentTurnIndex = nextIdx,
                                     consecutiveSixes = 0,
@@ -1077,6 +1084,7 @@ class OnlineViewModel(
         val isDoubles = d1 == d2
         val mover = state.currentPlayer
         if (isDoubles && state.consecutiveSixes >= 2) {
+            val lostPawn = GameEngine.thirdDoublePenaltyPawn(state.pawns, mover.color)
             val nextIdx = GameEngine.nextActiveTurnIndex(state)
             val updated = state.copy(
                 diceValue = d1,
@@ -1089,13 +1097,15 @@ class OnlineViewModel(
                 currentTurnIndex = nextIdx,
                 phase = TurnPhase.WAITING_FOR_ROLL,
                 movablePawnKeys = emptySet(),
+                pawns = GameEngine.applyThirdDoublePenalty(state.pawns, mover.color),
                 eventBanner = com.example.game.EventBanner(
                     id = System.nanoTime(),
-                    message = "Três pares iguais seguidos! ${mover.name} perdeu a vez — não te errites!",
+                    message = if (lostPawn != null) "Três duplas! ${mover.name} perdeu a vez e o peão avançado regressou à base."
+                        else "Três duplas! ${mover.name} perdeu a vez — não te errites!",
                     accentColor = mover.color
                 )
             )
-            repository.syncGameState(match.id, updated, null)
+            syncOnlineState(match, updated, null)
             return
         }
 
@@ -1128,7 +1138,7 @@ class OnlineViewModel(
                     accentColor = mover.color
                 )
             )
-            repository.syncGameState(match.id, updated, null)
+            syncOnlineState(match, updated, null)
             return
         }
 
@@ -1162,18 +1172,7 @@ class OnlineViewModel(
             val chosenPawn = botMove?.second ?: movable.first()
             performOnlineMove(match, stateAfterRoll.copy(selectedDieIndex = chosenIdx), chosenPawn, isBot = true)
         } else {
-            val otherIdx = initialRemaining.firstOrNull { it != playableIdx }
-            val otherHasMoves = otherIdx != null && GameEngine.getMovablePawns(
-                state.pawns,
-                mover.color,
-                if (otherIdx == 1) d2 else d1,
-                state.rules
-            ).isNotEmpty()
-            if (movable.size == 1 && !otherHasMoves) {
-                performOnlineMove(match, stateAfterRoll, movable.first(), isBot = false)
-            } else {
-                repository.syncGameState(match.id, stateAfterRoll, null)
-            }
+            syncOnlineState(match, stateAfterRoll, null)
         }
     }
 
@@ -1188,6 +1187,8 @@ class OnlineViewModel(
         val usedDieIndex = state.selectedDieIndex
         val dice = if (usedDieIndex == 1) state.diceValue2 else state.diceValue
         val steps = activeBonus ?: dice
+        if (pawn !in state.pawns || pawn.color != mover.color ||
+            !GameEngine.canPawnMove(pawn, steps, state.rules, state.pawns)) return
         val targetProgress = GameEngine.computeTargetProgress(pawn.progress, steps)
 
         soundManager.playPawnHop(1)
@@ -1254,7 +1255,7 @@ class OnlineViewModel(
                     isCapture = false
                 )
             )
-            repository.syncGameState(match.id, finalState, winnerUid)
+            syncOnlineState(match, finalState, winnerUid)
             return
         }
 
@@ -1303,11 +1304,8 @@ class OnlineViewModel(
                 delay(380)
                 val botChoice = GameEngine.chooseBestBotPawn(bonusState) ?: bonusMovable.first()
                 performOnlineMove(match, bonusState, botChoice, isBot = true)
-            } else if (bonusMovable.size == 1) {
-                delay(260)
-                performOnlineMove(match, bonusState, bonusMovable.first(), isBot = false)
             } else {
-                repository.syncGameState(match.id, bonusState, null)
+                syncOnlineState(match, bonusState, null)
             }
             return
         }
@@ -1346,11 +1344,8 @@ class OnlineViewModel(
                 delay(380)
                 val botChoice = GameEngine.chooseBestBotPawn(midTurnState) ?: nextMovable.first()
                 performOnlineMove(match, midTurnState, botChoice, isBot = true)
-            } else if (nextMovable.size == 1) {
-                delay(240)
-                performOnlineMove(match, midTurnState, nextMovable.first(), isBot = false)
             } else {
-                repository.syncGameState(match.id, midTurnState, null)
+                syncOnlineState(match, midTurnState, null)
             }
             return
         }
@@ -1380,7 +1375,13 @@ class OnlineViewModel(
                 isCapture = isCapture
             )
         )
-        repository.syncGameState(match.id, syncedState, null)
+        syncOnlineState(match, syncedState, null)
+    }
+
+    private suspend fun syncOnlineState(expected: OnlineMatch, next: GameState, winnerUid: String?) {
+        repository.syncGameState(expected.id, next, winnerUid, expectedMatch = expected).onFailure {
+            _errorMessage.value = it.localizedMessage ?: "A partida foi atualizada. Confirma a jogada novamente."
+        }
     }
 
     private fun unwrapFirestoreError(error: Throwable): FirebaseFirestoreException? {

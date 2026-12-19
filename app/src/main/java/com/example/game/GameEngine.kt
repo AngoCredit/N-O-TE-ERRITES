@@ -43,16 +43,56 @@ object GameEngine {
         )
     }
 
+    // NTE_RULES_150: F and FICHA have a two-piece total capacity.
+    fun canLandOnProtectedCell(pawn: Pawn, targetProgress: Int, allPawns: List<Pawn>): Boolean {
+        val global = BoardGeometry.toGlobalTrackIndex(pawn.color, targetProgress) ?: return true
+        if (global !in BoardGeometry.SAFE_TRACK_INDICES) return true
+        return allPawns.count { other ->
+            (other.color != pawn.color || other.id != pawn.id) &&
+                BoardGeometry.toGlobalTrackIndex(other.color, other.progress) == global
+        } < 2
+    }
+
+    // A third consecutive double forfeits the turn. Only exactly three pawns in base
+    // trigger the new penalty; a completed pawn is never sent back.
+    fun thirdDoublePenaltyPawn(pawns: List<Pawn>, color: PlayerColor): Pawn? {
+        val mine = pawns.filter { it.color == color }
+        if (mine.size != 4 || mine.count { it.isInBase } != 3) return null
+        return mine.filter { !it.isInBase && !it.isFinished }
+            .sortedWith(compareByDescending<Pawn> { it.progress }.thenBy { it.id }).firstOrNull()
+    }
+
+    fun applyThirdDoublePenalty(pawns: List<Pawn>, color: PlayerColor): List<Pawn> {
+        val lost = thirdDoublePenaltyPawn(pawns, color) ?: return pawns
+        return pawns.map { if (it.color == lost.color && it.id == lost.id) it.copy(progress = -1) else it }
+    }
+
+    data class MoveChoice(val dieIndex: Int?, val steps: Int)
+
+    fun legalChoicesForPawn(state: GameState, pawn: Pawn): List<MoveChoice> {
+        if (state.phase != TurnPhase.SELECTING_PAWN || pawn.color != state.currentPlayer.color ||
+            pawn !in state.pawns) return emptyList()
+        val bonus = state.activeBonusStep
+        if (bonus != null) {
+            return if (canPawnMove(pawn, bonus, state.rules, state.pawns)) listOf(MoveChoice(null, bonus))
+                else emptyList()
+        }
+        return state.remainingDieIndices.distinct().filter { it in 0..1 }.mapNotNull { idx ->
+            val steps = if (idx == 1) state.diceValue2 else state.diceValue
+            if (canPawnMove(pawn, steps, state.rules, state.pawns)) MoveChoice(idx, steps) else null
+        }
+    }
+
     fun canPawnMove(
         pawn: Pawn,
         dice: Int,
         rules: GameRules,
         allPawns: List<Pawn> = emptyList()
     ): Boolean {
-        if (pawn.isFinished) return false
+        if (pawn.isFinished || dice <= 0) return false
         if (pawn.isInBase) {
             val canExit = dice == 6 || (!rules.exitOnlyOnSix && dice == 1)
-            if (!canExit) return false
+            if (!canExit || !canLandOnProtectedCell(pawn, 0, allPawns)) return false
             if (allPawns.isNotEmpty()) {
                 val startGlobal = BoardGeometry.toGlobalTrackIndex(pawn.color, 0)
                 if (startGlobal != null &&
@@ -64,7 +104,7 @@ object GameEngine {
             return true
         }
         val target = pawn.progress + dice
-        if (target > GOAL_PROGRESS) return false
+        if (target > GOAL_PROGRESS || !canLandOnProtectedCell(pawn, target, allPawns)) return false
 
         if (allPawns.isNotEmpty() && pawn.progress < 75) {
             val maxTrackStep = minOf(target, 75)

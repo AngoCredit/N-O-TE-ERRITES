@@ -94,7 +94,7 @@ fun GameScreen(
     soundEnabled: Boolean,
     onRollClick: () -> Unit,
     onSelectDie: (Int) -> Unit,
-    onPawnClick: (Pawn) -> Unit,
+    onPawnClick: (Pawn, Int?) -> Unit,
     onToggleSound: () -> Unit,
     onRestartMatch: () -> Unit,
     onExitToLobby: () -> Unit
@@ -148,6 +148,7 @@ fun GameScreen(
                         LudoBoardView(
                             state = state,
                             onPawnClick = onPawnClick,
+                            canSelectPawn = state.currentPlayer.control == PlayerControl.HUMAN,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -227,6 +228,7 @@ fun GameScreen(
                         LudoBoardView(
                             state = state,
                             onPawnClick = onPawnClick,
+                            canSelectPawn = state.currentPlayer.control == PlayerControl.HUMAN,
                             modifier = Modifier.fillMaxSize()
                         )
                     }

@@ -159,7 +159,7 @@ fun OnlineRoomScreen(
     onLeaveWaitingRoom: () -> Unit,
     onRollClick: () -> Unit,
     onSelectDie: (Int) -> Unit,
-    onPawnClick: (Pawn) -> Unit,
+    onPawnClick: (Pawn, Int?) -> Unit,
     onToggleSound: () -> Unit,
     onSendChatMessage: (String) -> Unit,
     onStartVoiceRecording: () -> Unit,
@@ -790,7 +790,7 @@ private fun OnlinePlayingBoardView(
     onToggleVoiceSpeaker: () -> Unit,
     onRollClick: () -> Unit,
     onSelectDie: (Int) -> Unit,
-    onPawnClick: (Pawn) -> Unit,
+    onPawnClick: (Pawn, Int?) -> Unit,
     onToggleSound: () -> Unit,
     onShowRules: () -> Unit,
     onBackClick: () -> Unit
@@ -819,6 +819,7 @@ private fun OnlinePlayingBoardView(
                     LudoBoardView(
                         state = state,
                         onPawnClick = onPawnClick,
+                        canSelectPawn = isMyTurn,
                         modifier = Modifier.fillMaxSize()
                     )
                     BoardEmojiBurstOverlay(bursts = activeEmojiBursts)
@@ -923,6 +924,7 @@ private fun OnlinePlayingBoardView(
                     LudoBoardView(
                         state = state,
                         onPawnClick = onPawnClick,
+                        canSelectPawn = isMyTurn,
                         modifier = Modifier.fillMaxSize()
                     )
                     BoardEmojiBurstOverlay(bursts = activeEmojiBursts)

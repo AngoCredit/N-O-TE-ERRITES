@@ -158,11 +158,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         performDiceRoll()
     }
 
-    fun onHumanPawnClicked(pawn: Pawn) {
+    fun onHumanPawnClicked(pawn: Pawn, dieIndex: Int? = null) {
         val state = _gameState.value
         if (state.phase != TurnPhase.SELECTING_PAWN) return
         if (state.currentPlayer.control != PlayerControl.HUMAN) return
-        if ((pawn.color to pawn.id) !in state.movablePawnKeys) return
+        val requested = if (state.activeBonusStep != null) null else dieIndex ?: state.selectedDieIndex
+        val choice = GameEngine.legalChoicesForPawn(state, pawn).firstOrNull { it.dieIndex == requested } ?: return
+        _gameState.update {
+            it.copy(
+                selectedDieIndex = choice.dieIndex ?: it.selectedDieIndex,
+                phase = TurnPhase.ANIMATING_MOVE,
+                movablePawnKeys = emptySet()
+            )
+        }
         executeMove(pawn)
     }
 
@@ -243,6 +251,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
             // Three consecutive doubles penalty rule
             if (isDoubles && current.consecutiveSixes >= 2) {
+                val lostPawn = GameEngine.thirdDoublePenaltyPawn(current.pawns, mover.color)
                 _gameState.update {
                     it.copy(
                         diceValue = d1,
@@ -251,10 +260,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         selectedDieIndex = 0,
                         pendingBonusTurn = false,
                         consecutiveSixes = 0,
+                        phase = TurnPhase.ANIMATING_MOVE,
+                        movablePawnKeys = emptySet(),
+                        pawns = GameEngine.applyThirdDoublePenalty(current.pawns, mover.color),
                         matchStats = updatedStats,
                         eventBanner = EventBanner(
                             id = System.nanoTime(),
-                            message = "Três pares iguais seguidos! ${mover.name} perdeu a vez — não te errites!",
+                            message = if (lostPawn != null) "Três duplas! ${mover.name} perdeu a vez e o peão avançado regressou à base."
+                                else "Três duplas! ${mover.name} perdeu a vez — não te errites!",
                             accentColor = mover.color
                         )
                     )
@@ -330,19 +343,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val chosenPawn = botMove?.second ?: movable.first()
                 _gameState.update { it.copy(selectedDieIndex = chosenDieIdx) }
                 executeMoveInternal(chosenPawn)
-            } else {
-                val otherIdx = initialRemaining.firstOrNull { it != playableIdx }
-                val otherHasMoves = otherIdx != null && GameEngine.getMovablePawns(
-                    current.pawns,
-                    mover.color,
-                    if (otherIdx == 1) d2 else d1,
-                    current.rules
-                ).isNotEmpty()
-                if (movable.size == 1 && !otherHasMoves) {
-                    delay(240)
-                    executeMoveInternal(movable.first())
-                }
-            }
+            } // Human always selects the pawn and the available die.
         }
     }
 
@@ -555,9 +556,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 delay(380)
                 val botChoice = GameEngine.chooseBestBotPawn(_gameState.value) ?: bonusMovable.first()
                 executeMoveInternal(botChoice)
-            } else if (bonusMovable.size == 1) {
-                delay(320)
-                executeMoveInternal(bonusMovable.first())
             }
             return
         }
@@ -599,9 +597,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 delay(380)
                 val botChoice = GameEngine.chooseBestBotPawn(_gameState.value) ?: nextMovable.first()
                 executeMoveInternal(botChoice)
-            } else if (nextMovable.size == 1) {
-                delay(240)
-                executeMoveInternal(nextMovable.first())
             }
             return
         }

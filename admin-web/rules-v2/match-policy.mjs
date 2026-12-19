@@ -17,25 +17,24 @@ function pawnList(pawns){
   invariant(Array.isArray(pawns)&&pawns.length<=16&&pawns.every(pawn),"INVALID_PAWNS");
   invariant(new Set(pawns.map(p=>p.color+":"+p.id)).size===pawns.length,"DUPLICATE_PAWN");
 }
-export function fichaLandingAllowed(pawns,mover,target,{scope="allColors",includeF=false}={}){
+export function fichaLandingAllowed(pawns,mover,target){
   pawnList(pawns); invariant(pawn(mover)&&integer(target,0,85),"INVALID_MOVE");
-  invariant(["allColors","sameColor"].includes(scope)&&typeof includeF==="boolean","INVALID_POLICY");
   const index=globalIndex(mover.color,target);
-  if(index===null || (!FICHA.has(index)&&!(includeF&&index%10===0)))return true;
+  if(index===null || (!FICHA.has(index)&&index%10!==0))return true;
   return pawns.filter(p=>(p.color!==mover.color||p.id!==mover.id)&&
-    (scope==="allColors"||p.color===mover.color)&&globalIndex(p.color,p.progress)===index).length<2;
+    globalIndex(p.color,p.progress)===index).length<2;
 }
 // Only evaluate once for an accepted launch, never during animation or a retry.
-export function tripleDoublesPenalty(pawns,color,previousDoubleStreak,dice,{baseCount=3}={}){
+export function tripleDoublesPenalty(pawns,color,previousDoubleStreak,dice){
   pawnList(pawns);invariant(Object.hasOwn(START,color)&&integer(previousDoubleStreak,0,2)&&
-    Array.isArray(dice)&&dice.length===2&&dice.every(n=>integer(n,1,6))&&integer(baseCount,0,3),"INVALID_ROLL");
+    Array.isArray(dice)&&dice.length===2&&dice.every(n=>integer(n,1,6)),"INVALID_ROLL");
   const isDouble=dice[0]===dice[1];
   const forfeitsTurn=isDouble&&previousDoubleStreak===2;
   let returned=null;
   if(forfeitsTurn){
     const mine=pawns.filter(p=>p.color===color);
     invariant(mine.length===4,"INCOMPLETE_PLAYER");
-    if(mine.filter(p=>p.progress===-1).length===baseCount){
+    if(mine.filter(p=>p.progress===-1).length===3){
       const candidates=mine.filter(p=>p.progress>=0&&p.progress<85)
         .sort((a,b)=>b.progress-a.progress||a.id-b.id);
       returned=candidates[0]??null;
@@ -47,7 +46,7 @@ export function tripleDoublesPenalty(pawns,color,previousDoubleStreak,dice,{base
 }
 // Use the trusted game's actual legality function, including passage blocking,
 // captures, exact goal and base-entry rules. Not a replacement for those rules.
-export function legalChoices({pawns,color,dice,remaining,bonus=null,canMove,fichaPolicy}){
+export function legalChoices({pawns,color,dice,remaining,bonus=null,canMove}){
   pawnList(pawns);
   invariant(Object.hasOwn(START,color)&&Array.isArray(dice)&&dice.length===2&&dice.every(n=>integer(n,1,6))&&
     Array.isArray(remaining)&&remaining.every(i=>i===0||i===1)&&new Set(remaining).size===remaining.length&&
@@ -57,7 +56,7 @@ export function legalChoices({pawns,color,dice,remaining,bonus=null,canMove,fich
     for(const i of bonus===null?remaining:[null]){
       const steps=i===null?bonus:dice[i];
       const target=p.progress===-1?0:p.progress+steps;
-      if(target<=85&&canMove(p,steps,pawns)===true&&fichaLandingAllowed(pawns,p,target,fichaPolicy)){
+      if(target<=85&&canMove(p,steps,pawns)===true&&fichaLandingAllowed(pawns,p,target)){
         moves.push({pawnId:p.id,dieIndex:i,steps,target});
       }
     }
@@ -68,39 +67,48 @@ export function startTimedMatch(uids,serverNow){
   invariant(Array.isArray(uids)&&uids.length>=2&&uids.length<=4&&uids.every(identity)&&
     new Set(uids).size===uids.length&&integer(serverNow,1,Number.MAX_SAFE_INTEGER-TIMED_DURATION_MS),"INVALID_TIMED_MATCH");
   return {startedAt:serverNow,endsAt:serverNow+TIMED_DURATION_MS,
-    players:uids.map(uid=>({uid,points:0,finishedPawns:0})),result:null};
+    players:uids.map(uid=>({uid,points:0,finishedPawns:0,firstGoalOrder:null})),nextGoalOrder:0,result:null};
 }
 function checkTimed(state,serverNow){
   invariant(state&&integer(state.startedAt,1)&&state.endsAt-state.startedAt===TIMED_DURATION_MS&&
     Array.isArray(state.players)&&state.players.length>=2&&state.players.length<=4&&
-    state.players.every(p=>identity(p.uid)&&integer(p.points)&&integer(p.finishedPawns,0,4))&&
+    integer(state.nextGoalOrder,0,4)&&
+    state.players.every(p=>identity(p.uid)&&integer(p.points)&&integer(p.finishedPawns,0,4)&&
+      (p.finishedPawns===0?p.firstGoalOrder===null:integer(p.firstGoalOrder,1,state.nextGoalOrder)))&&
+    state.players.filter(p=>p.firstGoalOrder!==null).length===state.nextGoalOrder&&
+    new Set(state.players.filter(p=>p.firstGoalOrder!==null).map(p=>p.firstGoalOrder)).size===state.nextGoalOrder&&
     new Set(state.players.map(p=>p.uid)).size===state.players.length&&integer(serverNow,state.startedAt),"INVALID_TIMED_STATE");
 }
 // Pass only an already committed legal move. Capturing another pawn does not
 // invoke this function for the victim, so previously earned points stay intact.
-export function recordTimedMove(state,{uid,from,to,serverNow,countEntry=true}){
+export function recordTimedMove(state,{uid,from,to,serverNow}){
   checkTimed(state,serverNow);uidValid(uid);
   invariant(!state.result&&serverNow<state.endsAt,"TIME_EXPIRED");
-  invariant(integer(from,-1,84)&&integer(to,0,85)&&to>from&&(from!==-1||to===0)&&typeof countEntry==="boolean","INVALID_ADVANCE");
+  invariant(integer(from,-1,84)&&integer(to,0,85)&&to>from&&(from!==-1||to===0),"INVALID_ADVANCE");
   invariant(state.players.some(p=>p.uid===uid),"NOT_MEMBER");
-  const gained=from===-1?(countEntry?1:0):to-from;
-  return {...state,players:state.players.map(p=>{
+  const gained=from===-1?0:to-from;
+  const firstGoal=to===85&&state.players.find(p=>p.uid===uid).firstGoalOrder===null;
+  const nextGoalOrder=state.nextGoalOrder+(firstGoal?1:0);
+  return {...state,nextGoalOrder,players:state.players.map(p=>{
     if(p.uid!==uid)return p;
     const points=p.points+gained,finishedPawns=p.finishedPawns+(to===85?1:0);
     invariant(integer(points)&&integer(finishedPawns,0,4),"INVALID_SCORE");
-    return {...p,points,finishedPawns};
+    return {...p,points,finishedPawns,firstGoalOrder:firstGoal?nextGoalOrder:p.firstGoalOrder};
   })};
 }
-export function settleTimedMatch(state,serverNow,{tieBreak="draw"}={}){
+export function settleTimedMatch(state,serverNow){
   checkTimed(state,serverNow);
-  invariant(["draw","finishedPawns"].includes(tieBreak),"INVALID_TIEBREAK");
   if(state.result)return state;
   invariant(serverNow>=state.endsAt,"TIME_REMAINING");
   const best=Math.max(...state.players.map(p=>p.points));
   let leaders=state.players.filter(p=>p.points===best);
-  if(tieBreak==="finishedPawns"&&leaders.length>1){
+  if(leaders.length>1){
     const highest=Math.max(...leaders.map(p=>p.finishedPawns));
     leaders=leaders.filter(p=>p.finishedPawns===highest);
+    if(leaders.length>1&&highest>0){
+      const earliest=Math.min(...leaders.map(p=>p.firstGoalOrder));
+      leaders=leaders.filter(p=>p.firstGoalOrder===earliest);
+    }
   }
   return {...state,result:{status:leaders.length===1?"WINNER":"DRAW",
     winnerUid:leaders.length===1?leaders[0].uid:null,leaderUids:leaders.map(p=>p.uid),points:best}};

@@ -10,12 +10,10 @@ test("FICHA accepts first two pieces and blocks third across colors",()=>{
  assert.equal(p.globalIndex("PURPLE",75),15);
  assert.equal(p.fichaLandingAllowed([mover,same],mover,15),true);
  assert.equal(p.fichaLandingAllowed([mover,same,opponent],mover,15),false);
- assert.equal(p.fichaLandingAllowed([mover,same,opponent],mover,15,{scope:"sameColor"}),true);
 });
-test("ordinary F or passing other spaces not restricted by FICHA policy",()=>{
+test("F has same capacity, other destinations are not restricted by this policy",()=>{
  const m=pawn("RED",0,7),a=pawn("RED",1,10),b=pawn("RED",2,10);
- assert.equal(p.fichaLandingAllowed([m,a,b],m,10),true);
- assert.equal(p.fichaLandingAllowed([m,a,b],m,10,{includeF:true}),false);
+ assert.equal(p.fichaLandingAllowed([m,a,b],m,10),false);
  assert.equal(p.fichaLandingAllowed([m,a,b],m,11),true);
 });
 test("third consecutive double sends only advanced pawn back when exactly 3 remain",()=>{
@@ -57,20 +55,19 @@ test("movement accumulates even when captured, exact time boundary",()=>{
  // Captured pawn returns to base; no deduction to the accumulated score.
  s=p.recordTimedMove(s,{uid:"a",from:-1,to:0,serverNow:1002});
  s=p.recordTimedMove(s,{uid:"b",from:2,to:9,serverNow:1003});
- assert.deepEqual(s.players.map(x=>x.points),[9,7]);
+ assert.deepEqual(s.players.map(x=>x.points),[8,7]);
  assert.throws(()=>p.recordTimedMove(s,{uid:"b",from:9,to:12,serverNow:s.endsAt}),/TIME_EXPIRED/);
  assert.equal(p.settleTimedMatch(s,s.endsAt).result.winnerUid,"a");
 });
-test("tied scores can result in draw or finish-count tie-break",()=>{
+test("equal points use finished pawn count",()=>{
  let s=p.startTimedMatch(["a","b"],10);
  s=p.recordTimedMove(s,{uid:"a",from:84,to:85,serverNow:11});
  s=p.recordTimedMove(s,{uid:"b",from:1,to:2,serverNow:12});
- assert.equal(p.settleTimedMatch(s,s.endsAt).result.status,"DRAW");
- assert.equal(p.settleTimedMatch(s,s.endsAt,{tieBreak:"finishedPawns"}).result.winnerUid,"a");
+ assert.equal(p.settleTimedMatch(s,s.endsAt).result.winnerUid,"a");
 });
 test("entry point policy and illegal movement rejection",()=>{
  let s=p.startTimedMatch(["a","b"],10);
- s=p.recordTimedMove(s,{uid:"a",from:-1,to:0,serverNow:11,countEntry:false});
+ s=p.recordTimedMove(s,{uid:"a",from:-1,to:0,serverNow:11});
  assert.equal(s.players[0].points,0);
  assert.throws(()=>p.recordTimedMove(s,{uid:"a",from:-1,to:6,serverNow:11}),/INVALID_ADVANCE/);
  assert.throws(()=>p.recordTimedMove(s,{uid:"other",from:1,to:2,serverNow:11}),/NOT_MEMBER/);
@@ -109,4 +106,28 @@ test("shield rejects base, foreign pawn and active duplicate",()=>{
  assert.throws(()=>p.activateShield({...base,selectedPawn:pawn("BLUE",0,5)}),/SHIELD_UNAVAILABLE/);
  let x=p.activateShield({...base,selectedPawn:pawn("RED",0,5)});
  assert.throws(()=>p.activateShield({...base,selectedPawn:pawn("RED",0,5),activeShields:x.shields}),/ALREADY_PROTECTED/);
+});
+
+test("equal points and goal counts: earliest committed goal among leaders wins",()=>{
+ let s=p.startTimedMatch(["a","b","c"],10);
+ s=p.recordTimedMove(s,{uid:"c",from:84,to:85,serverNow:11});
+ s=p.recordTimedMove(s,{uid:"b",from:83,to:85,serverNow:12});
+ s=p.recordTimedMove(s,{uid:"a",from:83,to:85,serverNow:12});
+ assert.deepEqual(s.players.map(x=>x.firstGoalOrder),[3,2,1]);
+ assert.equal(p.settleTimedMatch(s,s.endsAt).result.winnerUid,"b");
+});
+test("same accumulated advance without a goal ends in a draw",()=>{
+ let s=p.startTimedMatch(["a","b"],10);
+ s=p.recordTimedMove(s,{uid:"a",from:0,to:9,serverNow:11});
+ s=p.recordTimedMove(s,{uid:"b",from:0,to:9,serverNow:12});
+ assert.equal(p.settleTimedMatch(s,s.endsAt).result.status,"DRAW");
+});
+test("reaching the goal a second time does not overwrite earliest arrival",()=>{
+ let s=p.startTimedMatch(["a","b"],10);
+ s=p.recordTimedMove(s,{uid:"a",from:84,to:85,serverNow:11});
+ s=p.recordTimedMove(s,{uid:"b",from:84,to:85,serverNow:12});
+ s=p.recordTimedMove(s,{uid:"a",from:84,to:85,serverNow:13});
+ s=p.recordTimedMove(s,{uid:"b",from:84,to:85,serverNow:14});
+ assert.deepEqual(s.players.map(x=>x.firstGoalOrder),[1,2]);
+ assert.equal(p.settleTimedMatch(s,s.endsAt).result.winnerUid,"a");
 });
