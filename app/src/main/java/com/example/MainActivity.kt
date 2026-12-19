@@ -35,6 +35,8 @@ import com.example.auth.authStateFlow
 import com.example.auth.signOut
 import com.example.notifications.GameNotifications
 import com.example.notifications.NotificationPreference
+import com.example.campaigns.LobbyCampaigns
+// NTE_CAMPAIGNS_140
 import com.example.data.OnlineMatchRepository
 import com.example.ui.GameViewModel
 import com.example.ui.OnlineViewModel
@@ -202,6 +204,7 @@ private fun AuthenticatedApp(
     ) {
         composable(ROUTE_LOBBY) {
             Column(Modifier.fillMaxSize()) {
+              LobbyCampaigns(user.uid)
               Box(Modifier.weight(1f)) {
                 LobbyScreen(
                 currentUserId = user.uid,

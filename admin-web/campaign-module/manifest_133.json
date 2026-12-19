@@ -1,0 +1,21 @@
+{
+  "app/build.gradle.kts": "6fbbf5321677c9f0e543d0d11aa4e13387dc86e699a19f7e262cd3fc6722f352",
+  "app/src/main/AndroidManifest.xml": "eff48453b0ad62b5ed24d3c5f8e215a0029b946ca7595c40465843b0f5d8a7d2",
+  "app/src/main/java/com/example/MainActivity.kt": "0adeb7a35c151b5957711390bad697b932089af19005d7e6c9eb8deec017670a",
+  "app/src/main/java/com/example/ui/OnlineViewModel.kt": "197a919c341a21d6651ebc8585beb77846b37153d82b65f52e9dde5e01ff0cbe",
+  "app/src/main/java/com/example/auth/AuthHelper.kt": "536950dedd1a70a168cc952659c839bff27736ecde13238e5dc61ad48da41ea3",
+  "app/src/main/java/com/example/audio/VoiceSignalClient.kt": "3d7ecbfcb764e82fcf34ede0366902b6c0bcfdb749092b4dff0b61729aa083e6",
+  "app/src/main/java/com/example/audio/VoiceTurnClient.kt": "a0ef26b51a4a2e484ddc293e2e5a9e9b10947f318f1908c531d65e9504048f8a",
+  "app/src/main/java/com/example/audio/LiveVoiceManager.kt": "9a5c54c853581313cb7a0fa5b1c7f1f7d5710e2a0bf5065cf47df452c161864a",
+  "app/src/main/java/com/example/ui/screens/NteLegalMenu.kt": "f5543f407fe31028aec1195b79113ae1453a082347d47d71d00732015ddee207",
+  "app/src/main/java/com/example/ui/screens/GameScreen.kt": "eaa5ab56a05df5c74d5f35e3846170b00134a5b7fec34ca56c93757fa3e64561",
+  "app/src/main/java/com/example/ui/screens/OnlineRoomScreen.kt": "31f9020023e38d24c7624ba1651fb92e9abb2ccaa3fdbb916dbed8d6f90b47dc",
+  "app/src/main/java/com/example/ui/screens/AuthScreen.kt": "a8e5d382f5afc16b25b63bae54c4b4932fc366e731f81ee47abd85f44a16d35d",
+  "app/src/main/java/com/example/ui/screens/NteEmailAccess.kt": "0a223e5296493e2f03b1b1147e805e376476a3947cd11607b274862d10063241",
+  "app/src/main/java/com/example/ui/components/NtePremiumVisual.kt": "6013d3602abca56278d7ce6d2401577d1e548b41e35e5657e7ae47dad01b861d",
+  "app/src/main/java/com/example/ui/components/AvatarComponents.kt": "4101b2017efbee7c660c3a476d636021afa22a94353f34102e8efb7cbabaac02",
+  "app/src/main/java/com/example/ui/components/Dice3DCube.kt": "da57b85f9b6cfec25aef60586294f48f727a277a220c724f02815103982819da",
+  "app/src/main/java/com/example/ui/components/BoardCanvas.kt": "7b3fbc56d0a5e1b027c5b3bcbee382591d5a38925c20bb5c8a26677dd2b89634",
+  "app/src/main/java/com/example/ui/components/DiceCupWidget.kt": "1320dc638e9b5f77d5c360ddcf39c05b89a3b95895b84fee660a2e6ea047a346",
+  "app/src/main/res/values/strings.xml": "75fd787db08104c00bb0e7c7d16ceeede9a8a97db2d01fe893b5fe70eb2cd40f"
+}
