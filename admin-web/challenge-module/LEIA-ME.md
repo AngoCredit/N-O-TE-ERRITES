@@ -1,11 +1,11 @@
-# Não te errites — 1.5.4 (build 15)
+# Não te errites — 1.5.5 (build 16)
 
-Atualização cumulativa de 1.5.0/1.5.1/1.5.2/1.5.3. Mantém o motor clássico, geometria do tabuleiro,
+Atualização cumulativa de 1.5.0/1.5.1/1.5.2/1.5.3/1.5.4. Mantém o motor clássico, geometria do tabuleiro,
 voz, campanhas existentes e o módulo piloto do desafio. Não publica nem altera Firebase/Vercel.
 
 ## Instalação
-Extrair ZIP e executar `python atualizar_emojis.py` (pré-verificação) e depois
-`python atualizar_emojis.py --run`. Os caminhos de Android/admin predefinidos são
+Extrair ZIP e executar `python atualizar_sons_emojis.py` (pré-verificação) e depois
+`python atualizar_sons_emojis.py --run`. Os caminhos de Android/admin predefinidos são
 os mesmos usados anteriormente. O instalador protege os ficheiros por hash,
 usa cópia de segurança, executa npm test/build e Gradle compileDebug/Release,
 testDebugUnitTest, assembleDebug; verifica pacote, versão e assinatura.
@@ -114,3 +114,47 @@ Aceita as versões de 1.5.0 (11) a 1.5.4 (15) reconhecidas por hash.
   penalização, pensamento, proteção e vitória, em retrato/paisagem;
   verificar que as peças continuam selecionáveis durante o efeito.
 - Não publica e não altera flags. O instalador gera um APK debug para teste.
+
+## 1.5.5 (build 16) — Sons dos emojis originais
+
+Os 10 MP3 fornecidos em sons_emojis_pack.zip foram adicionados em res/raw,
+sem recompressão, sem alteração de velocidade ou tom. Os nomes correspondem
+diretamente às 10 animações originais. O modo de jogo e servidor não mudam.
+Os MP3 ocupam 345242 bytes adicionais (aproximadamente 337 KiB).
+
+- Cada efeito começa a reprodução local na sua própria animação. Se o
+  áudio for mais longo, o último fotograma fica visível até terminar
+  (por exemplo, diabinho e festa). Se o som estiver desativado, mantém a
+  duração visual original. Uma reação nova na mesma casa pode substituir e
+  interromper a anterior, como já acontecia com a 1.5.4.
+- Chapéu seguido do escudo: cada um com o seu som, em sequência, sem alterar
+  as três jogadas de proteção efetiva. O som de vitória do emoji toca
+  somente no quadro de resultado, não na animação do tabuleiro;
+  não toca quando o resultado já estava concluído ao abrir/reabrir o ecrã.
+- SoundPool local de baixa latência, 3 fluxos simultâneos, volume por efeito
+  de 30% para reduzir mistura excessiva, preservando os sons de tabuleiro.
+  Nenhum pedido de foco de áudio, nem alterações ao microfone, WebRTC,
+  Bluetooth ou encaminhamento de áudio. Carregamento prévio no lobby;
+  se um sample não estiver pronto em 350 ms, o efeito mantém a animação sem som.
+- A opção global de som existente controla os novos efeitos, incluindo nova
+  opção de som no cabeçalho do desafio. Ao silenciar, sair do ecrã ou
+  colocar a app em segundo plano, os novos sons em reprodução param.
+  Não reiniciam ao voltar a ativar som ou recuperar a ligação.
+- O seletor manual de emojis do chat continua inalterado. O backend do
+  desafio deve estar pelo menos na versão 1.5.3 para os eventos completos.
+- Aplicar primeiro `python atualizar_sons_emojis.py` e depois
+  `python atualizar_sons_emojis.py --run` para compilar o APK de teste.
+  Aceita versões de 1.5.0 a 1.5.5 identificadas por hash.
+
+### Testes específicos
+
+- Os 10 MP3 originais foram verificados byte a byte e descodificam sem erros.
+- 39 testes Node do módulo de desafio passaram; 3 testes Kotlin novos
+  verificam a correspondência dos sons e as fronteiras temporais.
+  A compilação e testes Android continuam pendentes neste ambiente.
+- Em dois telefones: capturar, perder peão, chegar à meta, testar duplas,
+  perder vez, esperar 8 s, ativar chapéu e escudo, vencer. Desativar o
+  som durante a reprodução, voltar a ativar, sair da partida, bloquear e
+  desbloquear o telefone, confirmar que os novos efeitos não retomam
+  áudio antigo. Testar com a voz WebRTC aberta e headset.
+- Não publica nem altera a produção (Vercel, Firebase, Play Store).

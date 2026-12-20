@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +104,9 @@ fun GameScreen(
     onExitToLobby: () -> Unit,
     localPhotoUrl: String? = null
 ) {
+    // An already-finished game reopened after rotation/navigation must not replay its victory sound.
+    var observedPlaying by remember { mutableStateOf(state.phase != TurnPhase.GAME_OVER) }
+    SideEffect { if (state.phase != TurnPhase.GAME_OVER) observedPlaying = true }
     var showRules by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     val diceSelection = rememberTableDieSelection(state, state.currentPlayer.control == PlayerControl.HUMAN)
@@ -301,6 +305,7 @@ fun GameScreen(
     if (state.phase == TurnPhase.GAME_OVER) {
         VictoryPodiumDialog(
             state = state,
+            soundAllowed = observedPlaying,
             onPlayAgain = onRestartMatch,
             onExit = onExitToLobby
         )
@@ -495,6 +500,7 @@ private fun PlayerMiniCard(
 @Composable
 private fun VictoryPodiumDialog(
     state: GameState,
+    soundAllowed: Boolean,
     onPlayAgain: () -> Unit,
     onExit: () -> Unit
 ) {
@@ -527,7 +533,7 @@ private fun VictoryPodiumDialog(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     NteVictoryMedallion()
-                    VictoryReactionBadge()
+                    VictoryReactionBadge(soundAllowed = soundAllowed)
                 }
 
                 Text(

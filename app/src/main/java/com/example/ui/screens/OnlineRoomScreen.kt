@@ -67,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -797,6 +798,8 @@ private fun OnlinePlayingBoardView(
     onShowRules: () -> Unit,
     onBackClick: () -> Unit
 ) {
+    var observedPlaying by remember(match.id) { mutableStateOf(match.status == "PLAYING") }
+    SideEffect { if (match.status == "PLAYING") observedPlaying = true }
     val isMyTurn = state.currentPlayer.uid == currentUserId && state.currentPlayer.control == PlayerControl.HUMAN
     val diceSelection = rememberTableDieSelection(state, isMyTurn, roundKey = match.id)
     var inspectedPlayer by remember { mutableStateOf<PlayerConfig?>(null) }
@@ -1015,7 +1018,7 @@ private fun OnlinePlayingBoardView(
                     if (match.duelEndReason != "BOTH_OFFLINE") {
                         Box(contentAlignment = Alignment.Center) {
                     NteVictoryMedallion()
-                    VictoryReactionBadge()
+                    VictoryReactionBadge(soundAllowed = observedPlaying)
                 }
                         PlayerAvatar(
                             photoUrl = roomMemberProfiles[winner.uid]?.photoUrl,

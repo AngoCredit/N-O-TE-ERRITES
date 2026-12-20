@@ -37,6 +37,7 @@ import com.example.notifications.GameNotifications
 import com.example.notifications.NotificationPreference
 import com.example.campaigns.LobbyCampaigns
 import com.example.challenge.ChallengeScreen
+import com.example.ui.components.EmojiSoundHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -206,6 +207,7 @@ private fun AuthenticatedApp(
 
     val navController = rememberNavController()
 
+    EmojiSoundHost(enabled = soundEnabled) {
     NavHost(
         navController = navController,
         startDestination = ROUTE_LOBBY
@@ -310,7 +312,8 @@ private fun AuthenticatedApp(
         }
 
         composable(ROUTE_CHALLENGE) {
-            ChallengeScreen(user = user, onBack = { navController.popBackStack(ROUTE_LOBBY, inclusive = false) })
+            ChallengeScreen(user = user, onBack = { navController.popBackStack(ROUTE_LOBBY, inclusive = false) },
+                soundEnabled = soundEnabled, onToggleSound = gameViewModel::toggleSound)
         }
 
         composable(ROUTE_GAME) {
@@ -407,4 +410,5 @@ private fun AuthenticatedApp(
             )
         }
     }
+    } // EmojiSoundHost
 }

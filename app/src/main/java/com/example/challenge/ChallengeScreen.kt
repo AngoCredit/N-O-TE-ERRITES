@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -30,7 +33,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 @Composable
-fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit) {
+fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit,
+    soundEnabled: Boolean = true, onToggleSound: (() -> Unit)? = null) {
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
     var room by remember { mutableStateOf<ChallengeRoom?>(null) }
@@ -101,6 +105,8 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit) {
         }
     }
     val x=room
+    var observedPlaying by remember(x?.code) { mutableStateOf(x?.status == "PLAYING") }
+    SideEffect { if (x?.status == "PLAYING") observedPlaying = true }
     var avatars by remember(x?.code, user.uid) { mutableStateOf<Map<PlayerColor, String>>(emptyMap()) }
     LaunchedEffect(x?.code, x?.players?.map { it.color }, user.uid) {
         val code = x?.code ?: return@LaunchedEffect
@@ -130,6 +136,13 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit) {
                 Text("Desafio privado · poderes de teste",color=Color.LightGray,fontSize=12.sp)
             }
             if(x?.status=="PLAYING")Text("%02d:%02d".format(seconds/60,seconds%60),color=gold,fontSize=24.sp,fontWeight=FontWeight.Bold)
+            if (onToggleSound != null) IconButton(onClick = onToggleSound) {
+                Icon(
+                    if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                    contentDescription = if (soundEnabled) "Desativar som" else "Ativar som",
+                    tint = if (soundEnabled) gold else Color.LightGray
+                )
+            }
         }
         if(error.isNotBlank())Text(error,color=Color(0xFFFFB4A9),modifier=Modifier.padding(vertical=4.dp))
         if(pendingJson.isNotBlank()){
@@ -181,7 +194,7 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit) {
         } else if(x.status=="CANCELLED"||x.status=="FINISHED"){
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text(if(x.draw)"Empate" else if(x.status=="CANCELLED")"Sala encerrada" else "Vencedor: "+(x.winner ?: "—"),color=gold,fontWeight=FontWeight.Bold,fontSize=28.sp)
-                if(x.status=="FINISHED"&&!x.draw&&x.winner!=null) VictoryReactionBadge()
+                if(x.status=="FINISHED"&&!x.draw&&x.winner!=null) VictoryReactionBadge(soundAllowed = observedPlaying)
                 Text(x.event,color=Color.White)
                 x.players.sortedByDescending{it.points}.forEach{ p ->
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){

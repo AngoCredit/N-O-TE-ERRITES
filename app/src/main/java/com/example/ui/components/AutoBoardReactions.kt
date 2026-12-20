@@ -1,9 +1,7 @@
-// NTE_EMOJIS_154 — original user animations, no input interception.
+// NTE_EMOJI_SOUND_155 — original user animations and synchronized sound.
 package com.example.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
@@ -15,6 +13,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -96,7 +96,8 @@ fun AutoBoardReactions(
                 }
                 val tile = (minOf(maxWidth, maxHeight) * .23f).coerceAtMost(124.dp)
                 AnimatedReaction(r.kind, tile,
-                    Modifier.offset(x = maxWidth*cx - tile/2f, y = maxHeight*cy - tile/2f)) {
+                    Modifier.offset(x = maxWidth*cx - tile/2f, y = maxHeight*cy - tile/2f),
+                    soundAllowed = r.kind != ReactionKind.VICTORY) {
                     visible = visible.filterNot { it.id == running.id }
                 }
             }
@@ -106,31 +107,59 @@ fun AutoBoardReactions(
 
 @Composable
 private fun AnimatedReaction(
-    kind: ReactionKind, tile: Dp, modifier: Modifier = Modifier, onFinished: () -> Unit = {}
+    kind: ReactionKind, tile: Dp, modifier: Modifier = Modifier,
+    soundAllowed: Boolean = true, onFinished: () -> Unit = {}
 ) {
     val resources = LocalContext.current.resources
+    val sound = LocalEmojiSound.current
     val clips = remember(kind) { emojiClips(kind) }
-    val progress = remember(kind) { Animatable(0f) }
+    val progress = remember(kind) { mutableFloatStateOf(0f) }
     var sheets by remember(kind, resources) { mutableStateOf<Map<Int, ImageBitmap>?>(null) }
+    var audible by remember(kind, resources) { mutableStateOf(false) }
     val currentFinished by rememberUpdatedState(onFinished)
-    LaunchedEffect(kind, resources) {
-        // Load off the UI thread. Start the clip only after its atlas has been decoded.
-        sheets = EmojiAtlasCache.load(resources, clips)
-        progress.snapTo(0f)
-        progress.animateTo(1f, tween(emojiDuration(clips), easing = LinearEasing))
+    LaunchedEffect(kind, resources, sound) {
+        // Capture the permission before loading. A mute/background change invalidates
+        // this generation; unmuting does not replay an already-started reaction.
+        val token = if (soundAllowed) sound?.permit() else null
+        val loaded = EmojiAtlasCache.load(resources, clips)
+        val withSound = token != null && sound != null && sound.awaitReady(clips, token)
+        audible = withSound
+        progress.floatValue = 0f
+        sheets = loaded
+        var elapsed = 0
+        for (clip in clips) {
+            val window = emojiPlaybackWindow(clip, withSound)
+            val stream = if (withSound && token != null) sound?.play(clip, token) else null
+            try {
+                // Each image segment and its sound begin together. Longer audio
+                // holds the final frame; never repeats the sound or the animation.
+                // Use the same real-time clock as the audio rather than the
+                // device's animator duration multiplier (which can be 0x or 10x).
+                val started = SystemClock.elapsedRealtime()
+                while (true) {
+                    val passed = (SystemClock.elapsedRealtime() - started)
+                        .coerceIn(0L, window.toLong()).toInt()
+                    progress.floatValue = (elapsed + passed).toFloat()
+                    if (passed >= window) break
+                    withFrameNanos { }
+                }
+                elapsed += window
+            } finally {
+                sound?.stop(stream)
+            }
+        }
         currentFinished()
     }
     val ready = sheets
     if (ready == null) return
-    val total = emojiDuration(clips)
+    val total = emojiPlaybackDuration(clips, audible)
     Box(modifier.size(tile).graphicsLayer {
-        val t = progress.value
-        val elapsed = t * total
+        val elapsed = progress.floatValue
         alpha = minOf(elapsed / 75f, (total - elapsed) / 120f, 1f).coerceIn(0f, 1f)
     }, contentAlignment = Alignment.Center) {
         if (ready.size == clips.size) {
             Canvas(Modifier.size(tile)) {
-                val frame = emojiFrameAt(clips, (progress.value * total).toInt())
+                val frame = emojiPlaybackFrameAt(clips, progress.floatValue.toInt(), audible)
                 val bitmap = ready[frame.clip.resourceId] ?: return@Canvas
                 drawImage(
                     image = bitmap,
@@ -144,14 +173,14 @@ private fun AnimatedReaction(
                 )
             }
         } else {
-            // Fail visibly but harmlessly if a local resource could not be decoded.
             Text(kind.emoji, fontSize = (tile.value * .70f).sp, maxLines = 1)
         }
     }
 }
 
 @Composable
-fun VictoryReactionBadge(modifier: Modifier = Modifier) {
+fun VictoryReactionBadge(modifier: Modifier = Modifier, soundAllowed: Boolean = true) {
     var visible by remember { mutableStateOf(true) }
-    if (visible) AnimatedReaction(ReactionKind.VICTORY, 84.dp, modifier) { visible = false }
+    // Only the result badge emits victory audio; the covered board animation remains silent.
+    if (visible) AnimatedReaction(ReactionKind.VICTORY, 84.dp, modifier, soundAllowed) { visible = false }
 }
