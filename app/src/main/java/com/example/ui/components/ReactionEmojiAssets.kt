@@ -1,0 +1,80 @@
+// NTE_EMOJIS_154 — all frames are converted from Bytekwanza's supplied animated WebP.
+// Android API 24+ can decode the static WebP atlas, independently of animated WebP support.
+package com.example.ui.components
+
+import android.content.res.Resources
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.example.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+internal const val EMOJI_TILE = 192
+internal const val EMOJI_COLUMNS = 6
+internal const val EMOJI_FRAME_MS = 50
+
+internal data class EmojiClip(val resourceId: Int, val frames: Int) {
+    val durationMs get() = frames * EMOJI_FRAME_MS
+    val rows get() = (frames + EMOJI_COLUMNS - 1) / EMOJI_COLUMNS
+}
+internal data class EmojiFrame(val clip: EmojiClip, val index: Int)
+
+// One source of truth for frame counts and order; separate from server protocol.
+internal fun emojiClips(kind: ReactionKind): List<EmojiClip> = when (kind) {
+    ReactionKind.LAUGH -> listOf(EmojiClip(R.drawable.nte_emoji_riso, 32))
+    ReactionKind.CRY -> listOf(EmojiClip(R.drawable.nte_emoji_choro, 36))
+    ReactionKind.GOAL -> listOf(EmojiClip(R.drawable.nte_emoji_flor, 40))
+    ReactionKind.DOUBLE -> listOf(EmojiClip(R.drawable.nte_emoji_diabo, 32))
+    ReactionKind.ANGRY -> listOf(EmojiClip(R.drawable.nte_emoji_irritado, 28))
+    ReactionKind.THINK -> listOf(EmojiClip(R.drawable.nte_emoji_pensativo, 40))
+    ReactionKind.SHIELD -> listOf(EmojiClip(R.drawable.nte_emoji_superpoder, 36),
+        EmojiClip(R.drawable.nte_emoji_escudo, 32))
+    ReactionKind.VICTORY -> listOf(EmojiClip(R.drawable.nte_emoji_vitoria, 36))
+    ReactionKind.ENTRY -> listOf(EmojiClip(R.drawable.nte_emoji_celebracao, 30))
+}
+
+internal fun emojiDuration(clips: List<EmojiClip>): Int = clips.sumOf { it.durationMs }
+
+internal fun emojiFrameAt(clips: List<EmojiClip>, elapsedMs: Int): EmojiFrame {
+    require(clips.isNotEmpty() && clips.all { it.frames > 0 })
+    var remaining = elapsedMs.coerceIn(0, emojiDuration(clips) - 1)
+    for (clip in clips) {
+        if (remaining < clip.durationMs) return EmojiFrame(clip, remaining / EMOJI_FRAME_MS)
+        remaining -= clip.durationMs
+    }
+    return EmojiFrame(clips.last(), clips.last().frames - 1)
+}
+
+/** Only simultaneous effects keep their own bitmaps; unused sheets are evicted from this 16 MiB LRU. */
+internal object EmojiAtlasCache {
+    private val lock = Mutex()
+    private val cache = object : LruCache<Int, ImageBitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: Int, value: ImageBitmap): Int = value.width * value.height * 4
+    }
+
+    suspend fun load(resources: Resources, clips: List<EmojiClip>): Map<Int, ImageBitmap> =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                buildMap {
+                    for (clip in clips) {
+                        val id = clip.resourceId
+                        val bitmap = cache.get(id) ?: try {
+                            val options = BitmapFactory.Options().apply { inScaled = false }
+                            val decoded = BitmapFactory.decodeResource(resources, id, options)
+                            if (decoded != null && decoded.width == EMOJI_COLUMNS * EMOJI_TILE &&
+                                decoded.height == clip.rows * EMOJI_TILE) {
+                                decoded.asImageBitmap().also { cache.put(id, it) }
+                            } else null
+                        } catch (_: RuntimeException) {
+                            null
+                        }
+                        if (bitmap != null) put(id, bitmap)
+                    }
+                }
+            }
+        }
+}

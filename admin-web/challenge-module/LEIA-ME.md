@@ -1,11 +1,11 @@
-# Não te errites — 1.5.3 (build 14)
+# Não te errites — 1.5.4 (build 15)
 
-Atualização cumulativa de 1.5.0/1.5.1/1.5.2. Mantém o motor clássico, geometria do tabuleiro,
+Atualização cumulativa de 1.5.0/1.5.1/1.5.2/1.5.3. Mantém o motor clássico, geometria do tabuleiro,
 voz, campanhas existentes e o módulo piloto do desafio. Não publica nem altera Firebase/Vercel.
 
 ## Instalação
-Extrair ZIP e executar `python atualizar_efeitos.py` (pré-verificação) e depois
-`python atualizar_efeitos.py --run`. Os caminhos de Android/admin predefinidos são
+Extrair ZIP e executar `python atualizar_emojis.py` (pré-verificação) e depois
+`python atualizar_emojis.py --run`. Os caminhos de Android/admin predefinidos são
 os mesmos usados anteriormente. O instalador protege os ficheiros por hash,
 usa cópia de segurança, executa npm test/build e Gradle compileDebug/Release,
 testDebugUnitTest, assembleDebug; verifica pacote, versão e assinatura.
@@ -44,7 +44,7 @@ Em caso de incompatibilidade ou falha, não substituir ficheiros à força.
   no desafio; com backend anterior/degradado, mostra as iniciais.
 
 ## Validação e limites
-36 testes Node passaram (incluindo autorização e sanitização de fotos);
+Na base 1.5.2, 36 testes Node passaram (incluindo autorização e sanitização de fotos);
 5 testes Android adicionais estão incluídos, ainda não executados aqui.
 Pré-verificação nas referências 1.5.0 e 1.5.1 e reaplicação idempotente testadas.
 A compilação e o teste visual em telemóvel requerem Android SDK e JDK no PC.
@@ -64,33 +64,53 @@ de validar backend e APK. Os modos anteriores permanecem separados.
 4. Validar novo backend do desafio em ambiente controlado; testar foto Google,
    foto enviada, conta sem foto e acesso negado a não participantes.
 
-# 1.5.3 (build 14) — Reações automáticas
+## 1.5.4 (build 15) — Emojis originais da Bytekwanza
 
-Este pacote substitui a versão 1.5.2 e inclui todas as suas alterações. Aceita as
-versões 1.5.0, 1.5.1 e 1.5.2 reconhecidas por hash. Executar agora
-`python atualizar_efeitos.py` e, após a pré-verificação, `python atualizar_efeitos.py --run`.
+Esta atualização mantém os eventos de 1.5.3 e substitui os emojis provisórios
+pelos 10 desenhos animados fornecidos pelo criador em emojis_pack.zip.
+Aceita as versões de 1.5.0 (11) a 1.5.4 (15) reconhecidas por hash.
 
-- Captura: 😂 na casa do captor; 😭 na casa da vítima.
-- Entrada no centro: 🌹 no centro do tabuleiro.
-- Entrada de peão: ✨ na casa.
-- Dupla válida: 😈; penalização ou falta de jogada legal: 😤.
-- Oito segundos sem decisão: 🤔, uma vez por estado.
-- Escudo: 🛡️ (desafio); vitória: 🏆.
-- Os efeitos são visuais, com entrada, movimento e desaparecimento; não
-  intercetam toques nem atribuem pontos, prémios ou alteram o motor.
+| Evento | Animação | Duração original | Local |
+|---|---|---|---|
+| Captura | riso | 1,6 s | Casa de quem captura |
+| Peão capturado | choro | 1,8 s | Casa da vítima |
+| Chegada à meta | flor | 2,0 s | Centro do tabuleiro |
+| Dupla válida | diabo | 1,6 s | Casa do jogador |
+| Sem jogada ou penalização | irritado | 1,4 s | Casa do jogador |
+| Oito segundos sem decisão | pensativo | 2,0 s | Casa do jogador |
+| Entrada de peão | celebracao | 1,5 s | Casa do jogador |
+| Ativação de proteção (desafio) | superpoder + escudo | 1,8 s + 1,6 s | Casa do jogador |
+| Vitória | vitoria | 1,8 s | Resultado/vencedor |
+
+- Todos os 342 fotogramas originais, a 20 FPS, foram convertidos para 10
+  atlas WebP com células de 192 x 192, mantendo transparência e sequência.
+  O tamanho original era 512 x 512; a redução técnica adequa-se à dimensão
+  pequena do efeito na mesa e permite animar em Android API 24 ou superior
+  sem bibliotecas novas. Não inclui vídeos ou marcas de água.
+- Os atlas são locais, não exigem internet para reprodução. A descodificação
+  corre fora da UI com cache de 16 MiB. Cada reação toca uma vez e desaparece;
+  se chegar uma nova reação na mesma casa, substitui a anterior, sem bloquear
+  toques nas peças ou nos dados. Emojis nativos são reserva apenas se um
+  recurso local não puder ser descodificado.
+- A animação de proteção é disparada quando o servidor confirma a ação,
+  sem mudar a duração efetiva do escudo (três jogadas próprias).
 - Modo clássico: comparação de estados; se saltarem transições no online,
   não é possível garantir a exibição de cada evento. Não inventa capturas
   quando a atribuição é ambígua. Modo desafio: eventos derivados do servidor,
   sequenciais, limitados aos oito lotes mais recentes e aos últimos 5 segundos.
-  O backend atualizado é necessário para todas as reações no desafio.
-- Sem marcas de água: nesta compilação as reações são emojis nativos
-  animados, não os MP4 com a marca visível. Os MP4 originais não estão no
-  pacote. Substituir as animações por ficheiros licenciados limpos quando forem
-  entregues. Fumar não tem associação automática à jogabilidade.
-- Validar captura dos dois lados, centro, duplas, perda de vez, modo local,
-  online (duas contas), retrato/paisagem, toque nos dados e peças durante
-  a animação, reconexão e vitória.
-- 39 testes Node do módulo de desafio passaram, incluindo eventos novos.
-  Seis testes unitários Android novos incluídos; a compilação Android e
-  testes em telefones ainda não foram realizados neste ambiente.
-- Este pacote não publica nada e não altera flags, regras, saldos ou Firebase.
+  O backend 1.5.3 ou posterior é necessário para todas as reações no desafio.
+- São reações automáticas; não altera o seletor de emojis manuais do chat,
+  o motor do jogo, regras Firestore, saldos, campanhas, ou a voz.
+
+### Verificação
+
+- 39 testes Node do módulo de desafio passaram.
+- Os 10 atlas foram validados: número de células, todos os fotogramas,
+  tempo de 50 ms e preservação da transparência.
+- Três testes Kotlin adicionais (mapeamento, tempo e sequência do escudo)
+  foram incluídos, além dos seis testes de reações da 1.5.3.
+  A compilação Android e teste em telefones ainda são necessários.
+- Testar captura em ambos os lados, chegada ao centro, entrada, dupla,
+  penalização, pensamento, proteção e vitória, em retrato/paisagem;
+  verificar que as peças continuam selecionáveis durante o efeito.
+- Não publica e não altera flags. O instalador gera um APK debug para teste.

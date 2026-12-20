@@ -1,16 +1,14 @@
-// NTE_EFFECTS_153 — local, non-interactive Compose effects. No watermarked assets.
+// NTE_EMOJIS_154 — original user animations, no input interception.
 package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Canvas
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,9 +20,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,8 +36,6 @@ import com.example.game.PlayerColor
 import com.example.game.PlayerControl
 import com.example.game.TurnPhase
 import kotlinx.coroutines.delay
-import kotlin.math.PI
-import kotlin.math.sin
 
 private data class RunningReaction(val id: Long, val reaction: BoardReaction)
 private class ReactionHistory {
@@ -94,8 +94,8 @@ fun AutoBoardReactions(
                     PlayerColor.GREEN -> (1f-yard) to (1f-yard)
                     PlayerColor.PURPLE -> yard to (1f-yard)
                 }
-                val tile = (minOf(maxWidth, maxHeight) * .20f).coerceAtMost(112.dp)
-                AnimatedReaction(r.kind, r.color.primaryColor, tile,
+                val tile = (minOf(maxWidth, maxHeight) * .23f).coerceAtMost(124.dp)
+                AnimatedReaction(r.kind, tile,
                     Modifier.offset(x = maxWidth*cx - tile/2f, y = maxHeight*cy - tile/2f)) {
                     visible = visible.filterNot { it.id == running.id }
                 }
@@ -106,34 +106,52 @@ fun AutoBoardReactions(
 
 @Composable
 private fun AnimatedReaction(
-    kind: ReactionKind, accent: Color, tile: Dp, modifier: Modifier = Modifier, onFinished: () -> Unit = {}
+    kind: ReactionKind, tile: Dp, modifier: Modifier = Modifier, onFinished: () -> Unit = {}
 ) {
+    val resources = LocalContext.current.resources
+    val clips = remember(kind) { emojiClips(kind) }
     val progress = remember(kind) { Animatable(0f) }
+    var sheets by remember(kind, resources) { mutableStateOf<Map<Int, ImageBitmap>?>(null) }
     val currentFinished by rememberUpdatedState(onFinished)
-    LaunchedEffect(kind) {
-        progress.animateTo(1f, tween(kind.durationMs, easing = LinearEasing))
+    LaunchedEffect(kind, resources) {
+        // Load off the UI thread. Start the clip only after its atlas has been decoded.
+        sheets = EmojiAtlasCache.load(resources, clips)
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(emojiDuration(clips), easing = LinearEasing))
         currentFinished()
     }
-    val t = progress.value
-    val alpha = minOf(t / .12f, (1f-t)/.22f, 1f).coerceIn(0f, 1f)
-    val bounce = (0.78f + .22f * (t/.15f).coerceIn(0f,1f) +
-        .12f * sin((t * 4 * PI).toFloat()) * (1f-t))
+    val ready = sheets
+    if (ready == null) return
+    val total = emojiDuration(clips)
     Box(modifier.size(tile).graphicsLayer {
-        this.alpha = alpha
-        scaleX = bounce; scaleY = bounce
-        translationY = -(t * size.height * .06f)
-        rotationZ = sin((t * 3 * PI).toFloat()) * 7f * (1f-t)
+        val t = progress.value
+        val elapsed = t * total
+        alpha = minOf(elapsed / 75f, (total - elapsed) / 120f, 1f).coerceIn(0f, 1f)
     }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(tile*.88f)
-            .background(Brush.radialGradient(listOf(Color(0xFFFFEDB5).copy(alpha=.96f),
-                accent.copy(alpha=.88f), Color(0xFF18202D).copy(alpha=.90f))), CircleShape)
-            .border(2.dp, Color(0xFFFFD786), CircleShape))
-        Text(kind.emoji, fontSize = (tile.value*.57f).sp, maxLines=1)
+        if (ready.size == clips.size) {
+            Canvas(Modifier.size(tile)) {
+                val frame = emojiFrameAt(clips, (progress.value * total).toInt())
+                val bitmap = ready[frame.clip.resourceId] ?: return@Canvas
+                drawImage(
+                    image = bitmap,
+                    srcOffset = IntOffset((frame.index % EMOJI_COLUMNS) * EMOJI_TILE,
+                        (frame.index / EMOJI_COLUMNS) * EMOJI_TILE),
+                    srcSize = IntSize(EMOJI_TILE, EMOJI_TILE),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1),
+                        size.height.roundToInt().coerceAtLeast(1)),
+                    filterQuality = FilterQuality.Medium
+                )
+            }
+        } else {
+            // Fail visibly but harmlessly if a local resource could not be decoded.
+            Text(kind.emoji, fontSize = (tile.value * .70f).sp, maxLines = 1)
+        }
     }
 }
 
 @Composable
 fun VictoryReactionBadge(modifier: Modifier = Modifier) {
     var visible by remember { mutableStateOf(true) }
-    if (visible) AnimatedReaction(ReactionKind.VICTORY, Color(0xFFE6B64E), 72.dp, modifier) { visible = false }
+    if (visible) AnimatedReaction(ReactionKind.VICTORY, 84.dp, modifier) { visible = false }
 }

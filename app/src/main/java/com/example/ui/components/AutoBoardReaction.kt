@@ -5,16 +5,16 @@ import com.example.game.GameState
 import com.example.game.PlayerColor
 import com.example.game.TurnPhase
 
-enum class ReactionKind(val emoji: String, val durationMs: Int, val priority: Int) {
-    LAUGH("😂", 2100, 5),
-    CRY("😭", 2100, 5),
-    GOAL("🌹", 2400, 6),
-    DOUBLE("😈", 1800, 2),
-    ANGRY("😤", 2000, 4),
-    THINK("🤔", 1600, 1),
-    SHIELD("🛡️", 2200, 4),
-    VICTORY("🏆", 2500, 7),
-    ENTRY("✨", 1400, 2)
+enum class ReactionKind(val emoji: String, val priority: Int) {
+    LAUGH("😂", 5),
+    CRY("😭", 5),
+    GOAL("🌹", 6),
+    DOUBLE("😈", 2),
+    ANGRY("😤", 4),
+    THINK("🤔", 1),
+    SHIELD("🛡️", 4),
+    VICTORY("🏆", 7),
+    ENTRY("✨", 2)
 }
 
 data class BoardReaction(val color: PlayerColor, val kind: ReactionKind) {
