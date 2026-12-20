@@ -72,19 +72,23 @@ fun LudoBoardView(
     state: GameState,
     onPawnClick: (Pawn, Int?) -> Unit,
     canSelectPawn: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    serverChoices: Map<Pair<PlayerColor, Int>, List<GameEngine.MoveChoice>>? = null,
+    activeShields: Map<Pair<PlayerColor, Int>, Int> = emptyMap()
 ) {
     var boardPx by remember { mutableStateOf(IntSize.Zero) }
-    val selectableKeys = remember(state, canSelectPawn) {
+    fun choicesFor(pawn: Pawn): List<GameEngine.MoveChoice> =
+        serverChoices?.get(pawn.color to pawn.id) ?: if (serverChoices == null) GameEngine.legalChoicesForPawn(state, pawn) else emptyList()
+    val selectableKeys = remember(state, canSelectPawn, serverChoices) {
         if (canSelectPawn && state.phase == TurnPhase.SELECTING_PAWN)
-            state.pawns.filter { GameEngine.legalChoicesForPawn(state, it).isNotEmpty() }
+            state.pawns.filter { choicesFor(it).isNotEmpty() }
                 .map { it.color to it.id }.toSet()
         else emptySet()
     }
     val visibleMovableKeys = if (canSelectPawn) selectableKeys else state.movablePawnKeys
     var pickedPawn by remember(state.pawns, state.currentTurnIndex, state.phase,
         state.remainingDieIndices, state.diceValue, state.diceValue2, state.pendingBonusSteps,
-        canSelectPawn) { mutableStateOf<Pawn?>(null) }
+        canSelectPawn, serverChoices) { mutableStateOf<Pawn?>(null) }
     val infiniteTransition = rememberInfiniteTransition(label = "pawn_pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 0.90f,
@@ -146,7 +150,7 @@ fun LudoBoardView(
             .testTag("ludo_board")
             .onSizeChanged { boardPx = it }
             .pointerInput(state.pawns, selectableKeys, boardPx, state.currentTurnIndex, state.phase,
-                state.remainingDieIndices, state.diceValue, state.diceValue2, state.pendingBonusSteps, canSelectPawn) {
+                state.remainingDieIndices, state.diceValue, state.diceValue2, state.pendingBonusSteps, canSelectPawn, serverChoices) {
                 detectTapGestures { tapOffset ->
                     if (boardPx.width <= 0 || boardPx.height <= 0) return@detectTapGestures
                     val normX = tapOffset.x / boardPx.width
@@ -298,6 +302,23 @@ fun LudoBoardView(
                     )
                 }
 
+                if ((activeShields[pawn.color to pawn.id] ?: 0) > 0) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFF9AFD8F).copy(alpha = 0.65f),
+                                Color(0xFF46D66D).copy(alpha = 0.35f), Color.Transparent),
+                            center = center, radius = baseRadius * 2.3f * pulseScale
+                        ), radius = baseRadius * 2.3f * pulseScale, center = center
+                    )
+                    drawCircle(color = Color(0xFF9FFFD1), radius = baseRadius * 1.42f,
+                        center = center, style = Stroke(width = 2.dp.toPx()))
+                    for (n in 0..2) {
+                        val smokeCenter = Offset(center.x + (n - 1) * baseRadius * 0.48f,
+                            center.y - baseRadius * (1.36f + n * 0.30f) * pulseScale)
+                        drawCircle(color = Color(0xFF46D66D).copy(alpha = 0.25f - n * 0.05f),
+                            radius = baseRadius * (0.56f - n * 0.09f), center = smokeCenter)
+                    }
+                }
                 drawTactilePawn(
                     center = center,
                     radius = if (isMovable) baseRadius * 1.12f else baseRadius,
@@ -311,7 +332,7 @@ fun LudoBoardView(
     // die-selection write is needed before movement.
     val selection = pickedPawn
     if (canSelectPawn && selection != null) {
-        val choices = GameEngine.legalChoicesForPawn(state, selection)
+        val choices = choicesFor(selection)
         if (choices.isNotEmpty()) {
             AlertDialog(
                 onDismissRequest = { pickedPawn = null },

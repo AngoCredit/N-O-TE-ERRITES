@@ -36,6 +36,12 @@ import com.example.auth.signOut
 import com.example.notifications.GameNotifications
 import com.example.notifications.NotificationPreference
 import com.example.campaigns.LobbyCampaigns
+import com.example.challenge.ChallengeScreen
+import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 // NTE_CAMPAIGNS_140
 import com.example.data.OnlineMatchRepository
 import com.example.ui.GameViewModel
@@ -56,6 +62,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+const val ROUTE_CHALLENGE = "challenge_151"
 const val ROUTE_LOBBY = "lobby"
 const val ROUTE_GAME = "game"
 const val ROUTE_ONLINE_ROOM = "online_room"
@@ -205,6 +212,10 @@ private fun AuthenticatedApp(
         composable(ROUTE_LOBBY) {
             Column(Modifier.fillMaxSize()) {
               LobbyCampaigns(user.uid)
+              Button(onClick = { navController.navigate(ROUTE_CHALLENGE) },
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                  Text("⏱ Tempo é dinheiro · teste privado")
+              }
               Box(Modifier.weight(1f)) {
                 LobbyScreen(
                 currentUserId = user.uid,
@@ -295,6 +306,10 @@ private fun AuthenticatedApp(
               }
               NotificationPreference(user.uid, user.isEmailVerified)
             }
+        }
+
+        composable(ROUTE_CHALLENGE) {
+            ChallengeScreen(user = user, onBack = { navController.popBackStack(ROUTE_LOBBY, inclusive = false) })
         }
 
         composable(ROUTE_GAME) {
