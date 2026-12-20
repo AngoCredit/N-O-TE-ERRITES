@@ -304,10 +304,10 @@ private fun AuthenticatedApp(
                 onStartLocalMatch = {
                     gameViewModel.startNewMatch()
                     navController.navigate(ROUTE_GAME)
-                }
+                },
+                notificationControl = { NotificationPreference(user.uid, user.isEmailVerified, compact = true) }
                 )
               }
-              NotificationPreference(user.uid, user.isEmailVerified)
             }
         }
 

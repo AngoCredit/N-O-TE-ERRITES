@@ -8,6 +8,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import android.content.SharedPreferences
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +67,7 @@ object GameNotifications {
     private const val TOPIC = "naoteerrites_android_notices_v1"
     private const val CHANNEL = "nte_notices_v1"
     private const val DEVICE_URL = "https://bytekwanzagame1admin.vercel.app/api/notification-device"
-    private fun prefs(context: Context) = context.getSharedPreferences("nte_notices_v1", Context.MODE_PRIVATE)
+    internal fun prefs(context: Context) = context.getSharedPreferences("nte_notices_v1", Context.MODE_PRIVATE)
     fun optedIn(context: Context, uid: String) = prefs(context).getString("enabledUid", null) == uid
     fun allowed(context: Context) = NotificationManagerCompat.from(context).areNotificationsEnabled() &&
         (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
@@ -63,7 +76,7 @@ object GameNotifications {
         FirebaseMessaging.getInstance().isAutoInitEnabled = true
         createChannel(context)
     }
-    fun invalidate(context: Context) { prefs(context).edit().putLong("lastSync", 0L).apply() }
+    fun invalidate(context: Context) { prefs(context).edit().putLong("lastSync", 0L).putString("tokenEpoch", UUID.randomUUID().toString()).apply() }
     private fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -71,10 +84,10 @@ object GameNotifications {
             )
         }
     }
-    private suspend fun call(uid: String, token: String, op: String): Boolean {
-        val user = FirebaseAuth.getInstance().currentUser ?: return false
-        if (user.uid != uid || !user.isEmailVerified) return false
-        val bearer = user.getIdToken(false).await().token ?: return false
+    private suspend fun call(uid: String, token: String, op: String, refresh: Boolean = false): Int {
+        val user = FirebaseAuth.getInstance().currentUser ?: return 401
+        if (user.uid != uid || !user.isEmailVerified) return 403
+        val bearer = user.getIdToken(refresh).await().token ?: return 401
         return withContext(Dispatchers.IO) {
             val connection = URL(DEVICE_URL).openConnection() as HttpURLConnection
             try {
@@ -87,28 +100,57 @@ object GameNotifications {
                 connection.setRequestProperty("Content-Type", "application/json")
                 val body = JSONObject().put("op", op).put("token", token).put("requestId", UUID.randomUUID().toString()).toString()
                 connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                connection.responseCode == 200
+                connection.responseCode
             } finally { connection.disconnect() }
         }
     }
-    suspend fun sync(context: Context, uid: String, force: Boolean = false): Boolean {
-        if (!optedIn(context, uid) || !allowed(context) || FirebaseAuth.getInstance().currentUser?.uid != uid) return false
+    enum class Registration(val label: String) {
+        REGISTERED("Dispositivo registado · avisos ativos"),
+        INDIVIDUAL_ONLY("Dispositivo registado · avisos gerais ainda a sincronizar"),
+        DISABLED("Notificações desativadas"),
+        PERMISSION("Permissão Android necessária. Ativa-a nas definições."),
+        SESSION("Sessão expirada. Volta a iniciar sessão."),
+        PROFILE("Conta ou perfil de jogador ainda não confirmado."),
+        FCM("Não foi possível obter o registo FCM. Confirma a ligação e os serviços Google."),
+        QUOTA("Limite de tentativas atingido. Aguarda antes de repetir."),
+        SERVER("Servidor de registo indisponível. Tenta novamente.")
+    }
+    suspend fun sync(context: Context, uid: String, force: Boolean = false): Registration {
+        if (!optedIn(context, uid)) return Registration.DISABLED
+        if (!allowed(context)) return Registration.PERMISSION
+        if (FirebaseAuth.getInstance().currentUser?.uid != uid) return Registration.SESSION
         val elapsed = System.currentTimeMillis() - prefs(context).getLong("lastSync", 0L)
-        if (!force && elapsed in 0L..3600000L) return true
+        if (!force && elapsed in 0L..900000L) return Registration.REGISTERED
         return try {
-            withTimeoutOrNull(20000L) {
+            withTimeoutOrNull(25000L) {
                 val messaging = FirebaseMessaging.getInstance()
                 messaging.isAutoInitEnabled = true
-                val token = messaging.token.await()
-                if (!optedIn(context, uid) || FirebaseAuth.getInstance().currentUser?.uid != uid) return@withTimeoutOrNull false
-                messaging.subscribeToTopic(TOPIC).await()
-                if (!optedIn(context, uid) || FirebaseAuth.getInstance().currentUser?.uid != uid) return@withTimeoutOrNull false
-                if (!call(uid, token, "register")) return@withTimeoutOrNull false
-                if (!optedIn(context, uid)) return@withTimeoutOrNull false
+                val token = try { messaging.token.await() }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { return@withTimeoutOrNull Registration.FCM }
+                if (!optedIn(context, uid) || !allowed(context) || FirebaseAuth.getInstance().currentUser?.uid != uid)
+                    return@withTimeoutOrNull Registration.DISABLED
+                // Register individual delivery first: a topic failure must not prevent the server
+                // from learning the authenticated player's device token.
+                var code = call(uid, token, "register")
+                if (code == 401) code = call(uid, token, "register", refresh = true)
+                if (code != 200) return@withTimeoutOrNull when (code) {
+                    401 -> Registration.SESSION
+                    403 -> Registration.PROFILE
+                    429 -> Registration.QUOTA
+                    else -> Registration.SERVER
+                }
+                if (!optedIn(context, uid) || !allowed(context) || FirebaseAuth.getInstance().currentUser?.uid != uid)
+                    return@withTimeoutOrNull Registration.DISABLED
+                val topicOk = try {
+                    withTimeoutOrNull(7000L) { messaging.subscribeToTopic(TOPIC).await(); true } == true
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+                if (!topicOk) return@withTimeoutOrNull Registration.INDIVIDUAL_ONLY
+                if (!optedIn(context, uid)) return@withTimeoutOrNull Registration.DISABLED
                 prefs(context).edit().putLong("lastSync", System.currentTimeMillis()).apply()
-                true
-            } ?: false
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+                Registration.REGISTERED
+            } ?: Registration.SERVER
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { Registration.SERVER }
     }
     suspend fun disable(context: Context, uid: String) {
         if (!optedIn(context, uid)) return
@@ -156,42 +198,98 @@ class GameMessagingService : FirebaseMessagingService() {
 }
 
 @Composable
-fun NotificationPreference(uid: String, verified: Boolean) {
+fun NotificationPreference(uid: String, verified: Boolean, compact: Boolean = false) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var enabled by remember(uid) { mutableStateOf(GameNotifications.optedIn(context, uid)) }
     var busy by remember(uid) { mutableStateOf(false) }
-    var status by remember(uid) { mutableStateOf("") }
+    var syncing by remember(uid) { mutableStateOf(false) }
+    var status by remember(uid) { mutableStateOf("Notificações desativadas") }
+    var retry by remember(uid) { mutableStateOf(0) }
+    var forceNext by remember(uid) { mutableStateOf(false) }
+    var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    var open by remember(uid) { mutableStateOf(false) }
+
+    DisposableEffect(lifecycle, uid) {
+        val prefs = GameNotifications.prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "tokenEpoch") retry++
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) { resumed = true; retry++ }
+            if (event == Lifecycle.Event.ON_PAUSE) resumed = false
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        lifecycle.addObserver(observer)
+        onDispose {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            lifecycle.removeObserver(observer)
+        }
+    }
     fun start() {
         GameNotifications.enableLocal(context, uid)
         enabled = true
+        forceNext = true
+        retry++
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && GameNotifications.allowed(context)) start() else status = "Permissão não concedida."
     }
-    LaunchedEffect(uid, enabled, verified) {
-        if (enabled && verified) {
+    LaunchedEffect(uid, enabled, verified, retry, resumed, busy) {
+        if (enabled && verified && resumed && !busy) {
             while (true) {
-                val ok = GameNotifications.sync(context, uid)
-                status = if (ok) "Ativas neste dispositivo" else "A aguardar permissão ou ligação"
-                delay(if (ok) 3600000L else 120000L)
+                syncing = true
+                status = "A verificar o registo deste dispositivo…"
+                val force = forceNext
+                forceNext = false
+                val result = try { GameNotifications.sync(context, uid, force) } finally { syncing = false }
+                status = result.label
+                delay(when (result) {
+                    GameNotifications.Registration.REGISTERED -> 900000L
+                    GameNotifications.Registration.QUOTA -> 3600000L
+                    GameNotifications.Registration.PERMISSION -> 120000L
+                    else -> 120000L
+                })
             }
         }
     }
-    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Notificações do jogo", style = MaterialTheme.typography.labelLarge)
-            Text(if (!verified) "Requer conta verificada" else if (status.isNotBlank()) status else "Avisos e mensagens da administração", style = MaterialTheme.typography.labelSmall)
-        }
-        Switch(checked = enabled, enabled = verified && !busy, onCheckedChange = { value ->
-            if (value) {
-                if (Build.VERSION.SDK_INT >= 33 && !GameNotifications.allowed(context)) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                else if (GameNotifications.allowed(context)) start() else status = "Ativa nas definições Android."
-            } else {
-                enabled = false; busy = true; status = "Desativadas"
-                scope.launch { try { GameNotifications.disable(context, uid) } finally { busy = false } }
+    val controls: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()) {
+                Text("Receber avisos e mensagens do jogo", Modifier.weight(1f))
+                Switch(checked = enabled, enabled = verified && !busy, onCheckedChange = { value ->
+                    if (value) {
+                        if (Build.VERSION.SDK_INT >= 33 && !GameNotifications.allowed(context))
+                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else if (GameNotifications.allowed(context)) start()
+                        else status = "Ativa as notificações nas definições Android."
+                    } else {
+                        enabled = false; busy = true; status = "Notificações desativadas"
+                        scope.launch { try { GameNotifications.disable(context, uid) } finally { busy = false } }
+                    }
+                })
             }
-        })
+            Text(if (!verified) "Requer conta verificada" else status, style = MaterialTheme.typography.bodySmall)
+            if (enabled && verified) TextButton(enabled = !syncing && !busy, onClick = {
+                forceNext = true; retry++
+            }) { Text("Verificar / registar dispositivo") }
+            if (!GameNotifications.allowed(context)) TextButton(onClick = {
+                val intent = if (Build.VERSION.SDK_INT >= 26)
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + context.packageName))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(intent) }
+            }) { Text("Definições de notificações") }
+        }
     }
+    if (compact) {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(44.dp)) {
+            Icon(Icons.Filled.Notifications, contentDescription = "Notificações do jogo",
+                tint = if (enabled) com.example.ui.theme.BrassGold else com.example.ui.theme.MutedTanText)
+        }
+        if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text("Notificações do jogo") },
+            text = { controls() }, confirmButton = { TextButton(onClick = { open = false }) { Text("Fechar") } })
+    } else controls()
 }

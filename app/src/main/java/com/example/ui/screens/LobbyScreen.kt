@@ -180,7 +180,8 @@ fun LobbyScreen(
     onApplyPreset: (LobbyPreset) -> Unit,
     onUpdateRules: ((GameRules) -> GameRules) -> Unit,
     onToggleSound: () -> Unit,
-    onStartLocalMatch: () -> Unit
+    onStartLocalMatch: () -> Unit,
+    notificationControl: @Composable () -> Unit = {}
 ) {
     var showRules by remember { mutableStateOf(false) }
     var showAdminDialog by remember { mutableStateOf(false) }
@@ -301,45 +302,43 @@ fun LobbyScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Olá, $userName",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BrassGold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(FeltEmerald.copy(alpha = 0.85f))
-                                    .border(1.dp, FeltEmeraldLight.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    .testTag("online_players_count_badge")
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF4ADE80))
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "$onlinePlayersCount online",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = CreamText,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                        Text(
+                            text = "Olá, $userName",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BrassGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            }
+            // The presence count has its own horizontal space, independent of action icons.
+            Row(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp)
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(FeltEmerald.copy(alpha = 0.85f))
+                    .border(1.dp, FeltEmeraldLight.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("online_players_count_badge"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(Color(0xFF4ADE80)))
+                Spacer(Modifier.width(8.dp))
+                Text("Jogadores online", color = CreamText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f), maxLines = 1)
+                Text(onlinePlayersCount.coerceAtLeast(0).toString(), color = Color(0xFF9AF0B4),
+                    fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, softWrap = false)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp).padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically) {
                     if (isAdmin) {
                         IconButton(
                             onClick = {
@@ -347,7 +346,7 @@ fun LobbyScreen(
                                 showAdminDialog = true
                             },
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(44.dp)
                                 .testTag("admin_chips_button")
                         ) {
                             Icon(
@@ -360,7 +359,7 @@ fun LobbyScreen(
                     IconButton(
                         onClick = { showRules = true },
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("lobby_rules_button")
                     ) {
                         Icon(
@@ -372,7 +371,7 @@ fun LobbyScreen(
                     IconButton(
                         onClick = onToggleSound,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("lobby_sound_button")
                     ) {
                         Icon(
@@ -381,10 +380,12 @@ fun LobbyScreen(
                             tint = if (soundEnabled) CreamText else MutedTanText
                         )
                     }
+                    NteLegalMenu(compact = true)
+                    notificationControl()
                     IconButton(
                         onClick = onSignOut,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("sign_out_button")
                     ) {
                         Icon(
@@ -396,7 +397,6 @@ fun LobbyScreen(
                 }
             }
 
-            NteLegalMenu()
 
             // Mode Tabs: Mesas vs Amigos vs Local
             Row(

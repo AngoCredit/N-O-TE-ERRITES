@@ -17,8 +17,8 @@ class NteEffects153Test {
     @Test fun captureReactsInBothYardsOnce() {
         val next = base.copy(pawns = listOf(Pawn(0,red,3),Pawn(0,blue,-1)),
             eventBanner = EventBanner(1,"Captura",red,true))
-        assertEquals(setOf(BoardReaction(red,ReactionKind.LAUGH),BoardReaction(blue,ReactionKind.CRY)),
-            detectClassicReactions(base,next).toSet())
+        assertEquals(listOf(BoardReaction(red,ReactionKind.LAUGH),BoardReaction(blue,ReactionKind.CRY)),
+            detectClassicReactions(base,next))
         assertTrue(detectClassicReactions(next,next.copy(eventBanner=next.eventBanner!!.copy(id=2))).isEmpty())
         assertTrue(detectClassicReactions(null,next).isEmpty())
     }

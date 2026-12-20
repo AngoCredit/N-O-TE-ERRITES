@@ -5,6 +5,8 @@ package com.example.ui.components
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.media.MediaPlayer
+import com.example.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -15,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -23,6 +26,9 @@ internal val LocalEmojiSound = staticCompositionLocalOf<EmojiSoundPlayer?> { nul
 /** A generation is invalidated when muted, paused, or disposed; an old effect cannot resume audio. */
 internal class EmojiSoundPlayer {
     private var pool: SoundPool? = null
+    private var context: Context? = null
+    private var capture: MediaPlayer? = null
+    private var captureDone: CompletableDeferred<Unit>? = null
     private val samples = mutableMapOf<Int, Int>()
     private val loadedSamples = mutableSetOf<Int>()
     private val streams = mutableSetOf<Int>()
@@ -33,8 +39,9 @@ internal class EmojiSoundPlayer {
     @Synchronized
     fun open(context: Context) {
         if (pool != null) return
+        this.context = context.applicationContext
         try {
-            val p = SoundPool.Builder().setMaxStreams(3)
+            val p = SoundPool.Builder().setMaxStreams(1)
                 .setAudioAttributes(AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
@@ -68,8 +75,16 @@ internal class EmojiSoundPlayer {
         if (!value) invalidate()
     }
 
+    private fun stopCapture() {
+        capture?.let { runCatching { it.release() } }
+        capture = null
+        captureDone?.complete(Unit)
+        captureDone = null
+    }
+
     private fun invalidate() {
         generation++
+        stopCapture()
         val p = pool
         streams.forEach { stream -> runCatching { p?.stop(stream) } }
         streams.clear()
@@ -96,13 +111,47 @@ internal class EmojiSoundPlayer {
         } == true && valid(token)
     }
 
+    // MediaPlayer provides the actual end of the existing capture clip rather
+    // than a guessed delay. Muting/backgrounding releases it immediately.
+    suspend fun playCaptureAndWait(token: Long) {
+        val done = CompletableDeferred<Unit>()
+        val player = synchronized(this) {
+            if (!valid(token)) return
+            val ctx = context ?: return
+            stopCapture()
+            streams.forEach { runCatching { pool?.stop(it) } }
+            streams.clear()
+            try {
+                val mp = MediaPlayer.create(ctx, R.raw.sfx_capture) ?: return
+                capture = mp
+                captureDone = done
+                mp.setOnCompletionListener { done.complete(Unit) }
+                mp.setOnErrorListener { _, _, _ -> done.complete(Unit); true }
+                mp.start()
+                mp
+            } catch (_: RuntimeException) {
+                stopCapture()
+                return
+            }
+        }
+        try {
+            withTimeoutOrNull(15000L) { done.await() }
+        } finally {
+            synchronized(this) {
+                if (capture === player) stopCapture()
+            }
+        }
+    }
+
     @Synchronized
     fun play(clip: EmojiClip, token: Long): Int? {
         if (!valid(token)) return null
         val sampleId = samples[clip.audioId]?.takeIf { it in loadedSamples } ?: return null
         val p = pool ?: return null
-        // Modest gain preserves headroom when capture and victim reactions play together
-        // and allows the existing game sounds to remain audible.
+        // Exactly one reaction sound at a time, even during a screen transition.
+        stopCapture()
+        streams.forEach { runCatching { p.stop(it) } }
+        streams.clear()
         return try {
             val stream = p.play(sampleId, .30f, .30f, 1, 0, 1f)
             if (stream == 0) null else stream.also { streams.add(it) }
@@ -121,6 +170,7 @@ internal class EmojiSoundPlayer {
         invalidate()
         val p = pool
         pool = null
+        context = null
         loadedSamples.clear()
         samples.clear()
         runCatching { p?.setOnLoadCompleteListener(null) }

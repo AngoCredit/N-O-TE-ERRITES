@@ -305,7 +305,7 @@ class OnlineViewModel(
                 val bannerId = gameState.eventBanner?.id
                 if (bannerId != null && bannerId != lastBannerId) {
                     lastBannerId = bannerId
-                    if (gameState.eventBanner.isCapture) soundManager.playCapture()
+                    // Capture sound is sequenced by AutoBoardReactions (NTE 156).
                 }
                 if (match.status == "FINISHED" && match.duelEndReason != "BOTH_OFFLINE" && outcomeRecordedForMatchId != match.id) {
                     outcomeRecordedForMatchId = match.id
@@ -1244,7 +1244,7 @@ class OnlineViewModel(
             val victimName = state.players.firstOrNull { it.color == victimColor }?.name ?: victimColor.defaultName
             bannerMsg = GameEngine.buildCaptureMessage(mover.name, victimName, targetProgress + steps)
             isCapture = true
-            soundManager.playCapture()
+            // Capture sound is sequenced by AutoBoardReactions (NTE 156).
             movedPawns.map { if ((it.color to it.id) in capturedKeys) it.copy(progress = -1) else it }
         } else {
             movedPawns

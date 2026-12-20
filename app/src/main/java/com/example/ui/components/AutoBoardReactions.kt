@@ -55,12 +55,13 @@ fun AutoBoardReactions(
     val history = remember(matchKey) { ReactionHistory() }
     var visible by remember(matchKey) { mutableStateOf<List<RunningReaction>>(emptyList()) }
     fun show(reactions: List<BoardReaction>, replace: Boolean = true) {
-        reactions.forEach { reaction ->
-            if (replace || visible.none { it.reaction.anchor == reaction.anchor }) {
-                visible = visible.filterNot { it.reaction.anchor == reaction.anchor } +
-                    RunningReaction(++history.serial, reaction)
-            }
-        }
+        if (reactions.isEmpty()) return
+        if (!replace && visible.isNotEmpty()) return
+        // A capture is one ordered group. Never replace one house with another
+        // while its sound is playing. Gameplay is independent of this queue.
+        val pending = if (replace) visible.filterNot { it.reaction.kind == ReactionKind.THINK } else visible
+        val incoming = reactions.map { RunningReaction(++history.serial, it) }
+        visible = pending + incoming
     }
     LaunchedEffect(state, timeline, history) {
         val old = history.previous
@@ -84,7 +85,7 @@ fun AutoBoardReactions(
     }
 
     BoxWithConstraints(modifier = modifier) {
-        visible.forEach { running ->
+        visible.take(1).forEach { running ->
             key(running.id) {
                 val r = running.reaction
                 val yard = BoardGeometry.YARD_SIZE * .5f
@@ -121,6 +122,9 @@ private fun AnimatedReaction(
         // Capture the permission before loading. A mute/background change invalidates
         // this generation; unmuting does not replay an already-started reaction.
         val token = if (soundAllowed) sound?.permit() else null
+        // Original capture sound finishes before the captor's laugh appears.
+        if (kind == ReactionKind.LAUGH && token != null && sound != null)
+            sound.playCaptureAndWait(token)
         val loaded = EmojiAtlasCache.load(resources, clips)
         val withSound = token != null && sound != null && sound.awaitReady(clips, token)
         audible = withSound

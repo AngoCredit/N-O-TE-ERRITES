@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -25,7 +30,7 @@ private const val LEGAL_BASE = "https://bytekwanzagame1admin.vercel.app"
 
 /** These links open the public support and privacy resources in an external app/browser. */
 @Composable
-fun NteLegalMenu() {
+fun NteLegalMenu(compact: Boolean = false) {
     var showMenu by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
@@ -38,6 +43,12 @@ fun NteLegalMenu() {
         }
     }
 
+    if (compact) {
+        IconButton(onClick = { showMenu = true }, modifier = Modifier.size(44.dp)) {
+            Icon(Icons.Filled.Info, contentDescription = "Privacidade, suporte e eliminação de conta",
+                tint = com.example.ui.theme.BrassGold)
+        }
+    } else {
     TextButton(onClick = { openLink("$LEGAL_BASE/privacidade.html") },
         modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
         Text("Política de Privacidade")
@@ -45,6 +56,8 @@ fun NteLegalMenu() {
     TextButton(onClick = { showMenu = true },
         modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 8.dp)) {
         Text("Suporte e eliminação de conta")
+    }
+
     }
 
     if (showMenu) {

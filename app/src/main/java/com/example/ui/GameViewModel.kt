@@ -412,7 +412,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val victimName = afterMoveState.players.firstOrNull { it.color == victimColor }?.name
                 ?: victimColor.defaultName
             capturePoint = BoardGeometry.getPawnBoardPoint(captured.first())
-            soundManager.playCapture()
+            // Capture sound is sequenced by AutoBoardReactions (NTE 156).
 
             val prev = updatedStats[mover.color] ?: com.example.game.PlayerMatchStats()
             updatedStats[mover.color] = prev.copy(captures = prev.captures + captured.size)
