@@ -76,10 +76,11 @@ fun PlayerAvatar(
         modifier = baseModifier,
         contentAlignment = Alignment.Center
     ) {
+        val bitmap = decodedBitmap
         when {
-            decodedBitmap != null -> {
+            bitmap != null -> {
                 Image(
-                    bitmap = decodedBitmap,
+                    bitmap = bitmap,
                     contentDescription = "Foto de perfil de $displayName",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
