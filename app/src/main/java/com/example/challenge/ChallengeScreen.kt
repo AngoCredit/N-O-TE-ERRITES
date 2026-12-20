@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.PlayerColor
 import com.example.ui.components.LudoBoardView
+import com.example.ui.components.DiceCupControl
+import com.example.ui.components.PlayerAvatar
+import com.example.ui.components.rememberTableDieSelection
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -97,6 +100,23 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit) {
         }
     }
     val x=room
+    var avatars by remember(x?.code, user.uid) { mutableStateOf<Map<PlayerColor, String>>(emptyMap()) }
+    LaunchedEffect(x?.code, x?.players?.map { it.color }, user.uid) {
+        val code = x?.code ?: return@LaunchedEffect
+        while (true) {
+            try {
+                val loaded = challengeAvatars(user, code)
+                if (room?.code == code) avatars = loaded
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Older server or temporary connection issue: retain the last valid photos.
+            }
+            if (room?.status in listOf("FINISHED", "CANCELLED") || room?.code != code) break
+            delay(60_000)
+        }
+    }
+    fun avatarFor(p: ChallengePlayer): String? = avatars[p.color] ?: if (p.you) user.photoUrl?.toString() else null
     val enabled=!busy&&pendingJson.isEmpty()
     val mayPlay=enabled&&x?.status=="PLAYING"&&seconds>0
     val gold=Color(0xFFEBC66D)
@@ -145,7 +165,12 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit) {
                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Código do desafio",x.code))
                 }){Text("Copiar código")}
                 Text(x.players.size.toString()+"/"+x.capacity+" jogadores",color=Color.White)
-                x.players.forEach { Text(it.name+" · "+it.color.defaultName,color=it.color.lightColor) }
+                x.players.forEach { p ->
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        PlayerAvatar(photoUrl=avatarFor(p),displayName=p.name,size=46.dp,borderColor=p.color.primaryColor,fallbackColor=p.color.darkColor)
+                        Text(p.name+" · "+p.color.defaultName,color=p.color.lightColor)
+                    }
+                }
                 if(x.host){
                     Button(enabled=enabled&&x.players.size==x.capacity,onClick={action("start")}){Text("Iniciar desafio de 4 minutos")}
                     TextButton(enabled=enabled,onClick={action("cancel")}){Text("Cancelar sala")}
@@ -156,23 +181,45 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text(if(x.draw)"Empate" else if(x.status=="CANCELLED")"Sala encerrada" else "Vencedor: "+(x.winner ?: "—"),color=gold,fontWeight=FontWeight.Bold,fontSize=28.sp)
                 Text(x.event,color=Color.White)
-                x.players.sortedByDescending{it.points}.forEach{Text(it.name+" · "+it.points+" pontos · "+it.finished+"/4 na meta",color=it.color.lightColor)}
+                x.players.sortedByDescending{it.points}.forEach{ p ->
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        PlayerAvatar(photoUrl=avatarFor(p),displayName=p.name,size=46.dp,borderColor=p.color.primaryColor,fallbackColor=p.color.darkColor)
+                        Text(p.name+" · "+p.points+" pontos · "+p.finished+"/4 na meta",color=p.color.lightColor)
+                    }
+                }
                 Button(onClick={room=null;roomCode="";entryCode="";pendingJson="";error=""}){Text("Novo desafio")}
             }
         } else {
+            val gameState = x.state()
+            val diceSelection = rememberTableDieSelection(gameState, x.yourTurn, x.choices, x.revision)
             val board: @Composable (Modifier) -> Unit = { modifier ->
-                LudoBoardView(state=x.state(),onPawnClick={ pawn, die ->
+                LudoBoardView(state=gameState,onPawnClick={ pawn, die ->
                     if(mayPlay)action("move"){put("pawnId",pawn.id);put("dieIndex",die ?: -1)}
-                },canSelectPawn=mayPlay&&x.yourTurn,modifier=modifier,serverChoices=x.choices,activeShields=x.shields)
+                },canSelectPawn=mayPlay&&x.yourTurn,modifier=modifier,serverChoices=x.choices,activeShields=x.shields,chosenDieIndex=diceSelection.selected)
             }
             val panel: @Composable (Modifier) -> Unit = { modifier ->
                 Column(modifier.verticalScroll(rememberScrollState()).padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text(x.players.firstOrNull{it.color==x.turnColor}?.let{"Vez de "+it.name} ?: "A aguardar",color=gold,fontWeight=FontWeight.Bold)
-                    x.players.forEach{Text(it.name+(if(it.you)" (Tu)" else "")+"  ·  "+it.points+" pts  ·  "+it.finished+"/4",color=it.color.lightColor)}
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        x.players.forEach { p ->
+                            Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+                                PlayerAvatar(photoUrl=avatarFor(p),displayName=p.name,
+                                    size=if(x.players.size>2)36.dp else 46.dp,
+                                    borderColor=if(p.color==x.turnColor)gold else p.color.primaryColor,
+                                    borderWidth=2.dp,fallbackColor=p.color.darkColor)
+                                Text(p.name+(if(p.you)" (Tu)" else ""),color=Color.White,maxLines=1,fontSize=12.sp)
+                                Text(p.points.toString()+" pts · "+p.finished+"/4",color=p.color.lightColor,fontSize=12.sp)
+                            }
+                        }
+                    }
                     Text(x.event,color=Color.White)
-                    Text("Dados: "+(if(x.dice.isEmpty())"—" else x.dice.mapIndexed { i,d -> if(i in x.remaining)"$d" else "($d)" }.joinToString("  ")),fontSize=22.sp,color=gold)
-                    if(x.bonus>0)Text("Bónus: +"+x.bonus+" casas",color=gold)
-                    Button(enabled=mayPlay&&x.yourTurn&&x.phase=="ROLL",onClick={action("roll")},modifier=Modifier.fillMaxWidth()){Text("Lançar dados")}
+                    val mover=x.players.firstOrNull{it.color==x.turnColor}
+                    DiceCupControl(diceValue=x.dice.getOrElse(0){1},diceValue2=x.dice.getOrElse(1){1},
+                        remainingDieIndices=x.remaining,selectedDieIndex=diceSelection.selected,
+                        phase=gameState.phase,currentColor=x.turnColor,playerName=mover?.name ?: "Jogador",
+                        isHumanTurn=x.yourTurn,diceCupMode=false,onRollClick={action("roll")},
+                        onSelectDie=diceSelection.select,activeBonusStep=x.bonus.takeIf{it>0},
+                        modifier=Modifier.fillMaxWidth(),playableDieIndices=diceSelection.playable,
+                        playerPhotoUrl=mover?.let{avatarFor(it)},interactionEnabled=mayPlay,waitingForRoll=x.phase=="ROLL")
                     if(x.canPass)Button(enabled=mayPlay,onClick={action("pass")},modifier=Modifier.fillMaxWidth()){Text("Confirmar / passar a vez")}
                     Text("💎 "+x.diamonds+"  ·  🧙 "+x.hats,color=gold,fontSize=19.sp)
                     OutlinedButton(enabled=mayPlay&&x.canReroll,onClick={prompt="reroll"},modifier=Modifier.fillMaxWidth()){Text("💎 Repetir ambos · "+x.rerollCost)}

@@ -106,6 +106,7 @@ import com.example.ui.components.ActiveEmojiBurst
 import com.example.ui.components.BoardEmojiBurstOverlay
 import com.example.ui.components.BoardWithModernEffects
 import com.example.ui.components.DiceCupControl
+import com.example.ui.components.rememberTableDieSelection
 import com.example.ui.components.EmojiPickerToggleButton
 import com.example.ui.components.InviteFriendsRoomCard
 import com.example.ui.components.LudoBoardView
@@ -796,6 +797,7 @@ private fun OnlinePlayingBoardView(
     onBackClick: () -> Unit
 ) {
     val isMyTurn = state.currentPlayer.uid == currentUserId && state.currentPlayer.control == PlayerControl.HUMAN
+    val diceSelection = rememberTableDieSelection(state, isMyTurn, roundKey = match.id)
     var inspectedPlayer by remember { mutableStateOf<PlayerConfig?>(null) }
 
     BoxWithConstraints(
@@ -820,6 +822,7 @@ private fun OnlinePlayingBoardView(
                         state = state,
                         onPawnClick = onPawnClick,
                         canSelectPawn = isMyTurn,
+                        chosenDieIndex = diceSelection.selected,
                         modifier = Modifier.fillMaxSize()
                     )
                     BoardEmojiBurstOverlay(bursts = activeEmojiBursts)
@@ -871,15 +874,17 @@ private fun OnlinePlayingBoardView(
                         diceValue = state.diceValue,
                         diceValue2 = state.diceValue2,
                         remainingDieIndices = state.remainingDieIndices,
-                        selectedDieIndex = state.selectedDieIndex,
+                        selectedDieIndex = diceSelection.selected,
+                        playableDieIndices = diceSelection.playable,
                         phase = state.phase,
                         currentColor = state.currentPlayer.color,
                         playerName = if (isMyTurn) "${state.currentPlayer.name} (Tu)" else state.currentPlayer.name,
+                        playerPhotoUrl = roomMemberProfiles[state.currentPlayer.uid]?.photoUrl,
                         isHumanTurn = isMyTurn,
                         diceCupMode = state.rules.diceCupMode,
                         activeBonusStep = state.activeBonusStep,
                         onRollClick = onRollClick,
-                        onSelectDie = onSelectDie,
+                        onSelectDie = diceSelection.select,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -925,6 +930,7 @@ private fun OnlinePlayingBoardView(
                         state = state,
                         onPawnClick = onPawnClick,
                         canSelectPawn = isMyTurn,
+                        chosenDieIndex = diceSelection.selected,
                         modifier = Modifier.fillMaxSize()
                     )
                     BoardEmojiBurstOverlay(bursts = activeEmojiBursts)
@@ -955,15 +961,17 @@ private fun OnlinePlayingBoardView(
                     diceValue = state.diceValue,
                     diceValue2 = state.diceValue2,
                     remainingDieIndices = state.remainingDieIndices,
-                    selectedDieIndex = state.selectedDieIndex,
+                    selectedDieIndex = diceSelection.selected,
+                        playableDieIndices = diceSelection.playable,
                     phase = state.phase,
                     currentColor = state.currentPlayer.color,
                     playerName = if (isMyTurn) "${state.currentPlayer.name} (Tu)" else state.currentPlayer.name,
+                        playerPhotoUrl = roomMemberProfiles[state.currentPlayer.uid]?.photoUrl,
                     isHumanTurn = isMyTurn,
                     diceCupMode = state.rules.diceCupMode,
                     activeBonusStep = state.activeBonusStep,
                     onRollClick = onRollClick,
-                    onSelectDie = onSelectDie,
+                    onSelectDie = diceSelection.select,
                     modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)
                 )
             }
@@ -1219,21 +1227,20 @@ private fun OnlinePlayerStrip(
                     .testTag("player_card_${player.color.name}"),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    if (player.control == PlayerControl.HUMAN) {
-                        PlayerAvatar(
-                            photoUrl = avatarUrl,
-                            displayName = player.name,
-                            size = 20.dp,
-                            borderColor = if (isSpeaking) FeltEmeraldLight else player.color.primaryColor,
-                            borderWidth = 1.2.dp,
-                            fallbackColor = player.color.primaryColor
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
+                PlayerAvatar(
+                    photoUrl = avatarUrl,
+                    displayName = player.name,
+                    size = if (state.activePlayers.size > 2) 36.dp else 46.dp,
+                    borderColor = when {
+                        isSpeaking -> FeltEmeraldLight
+                        isTurn -> BrassGold
+                        else -> player.color.primaryColor
+                    },
+                    borderWidth = if (isTurn || isSpeaking) 2.dp else 1.5.dp,
+                    fallbackColor = player.color.darkColor
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     Text(
                         text = "${player.name}$tag",
                         style = MaterialTheme.typography.labelSmall,

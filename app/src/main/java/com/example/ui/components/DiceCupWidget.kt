@@ -1,49 +1,30 @@
-// NTE_VISUAL_131
+// NTE_DICE_152 — escolha direta, com identidade visual própria.
 package com.example.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.game.PlayerColor
 import com.example.game.TurnPhase
 import com.example.ui.theme.BrassGold
@@ -56,7 +37,7 @@ fun DiceCupControl(
     diceValue: Int,
     diceValue2: Int,
     remainingDieIndices: List<Int>,
-    selectedDieIndex: Int,
+    selectedDieIndex: Int?,
     phase: TurnPhase,
     currentColor: PlayerColor,
     playerName: String,
@@ -65,179 +46,113 @@ fun DiceCupControl(
     onRollClick: () -> Unit,
     onSelectDie: (Int) -> Unit = {},
     activeBonusStep: Int? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    playableDieIndices: Set<Int> = remainingDieIndices.toSet(),
+    playerPhotoUrl: String? = null,
+    interactionEnabled: Boolean = true,
+    waitingForRoll: Boolean = phase == TurnPhase.WAITING_FOR_ROLL
 ) {
-    val canRoll = isHumanTurn && phase == TurnPhase.WAITING_FOR_ROLL
-    val isRolling = phase == TurnPhase.ROLLING_DICE
-    val isSelecting = phase == TurnPhase.SELECTING_PAWN
-
-    val infiniteTransition = rememberInfiniteTransition(label = "dice_roll")
-    val readyPulse by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(650, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ready_pulse"
-    )
-
-    val diceScale by animateFloatAsState(
-        targetValue = if (isRolling) 1.10f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 350f),
-        label = "dice_scale"
-    )
-
-    val activeDieVal = if (selectedDieIndex == 1) diceValue2 else diceValue
+    val selecting = phase == TurnPhase.SELECTING_PAWN
+    val rolling = phase == TurnPhase.ROLLING_DICE
+    val canRoll = isHumanTurn && waitingForRoll && interactionEnabled
+    val selectedValue = when (selectedDieIndex) { 0 -> diceValue; 1 -> diceValue2; else -> null }
     val actionLabel = when {
-        isRolling && diceCupMode -> "A agitar os dados…"
-        isRolling -> "A rodar…"
-        isSelecting && activeBonusStep != null && isHumanTurn ->
-            "Bónus +$activeBonusStep! Escolhe um peão"
-        isSelecting && activeBonusStep != null ->
-            "$playerName: Bónus +$activeBonusStep…"
-        isSelecting && isHumanTurn && remainingDieIndices.size > 1 ->
-            "Toca num dado ($activeDieVal) ou peão"
-        isSelecting && isHumanTurn ->
-            "Move um peão ($activeDieVal)"
-        !isHumanTurn -> "$playerName: ${stringResource(R.string.bot_thinking)}"
-        diceCupMode -> stringResource(R.string.shake_cup)
-        else -> stringResource(R.string.roll_dice)
+        phase == TurnPhase.GAME_OVER -> "Partida terminada"
+        rolling -> "A lançar dados…"
+        !isHumanTurn -> "Aguarda a tua vez"
+        selecting && activeBonusStep != null -> "Bónus +$activeBonusStep · toca num peão"
+        selecting && playableDieIndices.isEmpty() -> "Sem jogada disponível"
+        selecting && selectedValue != null -> "$selectedValue casas · toca num peão"
+        selecting -> "Toca no dado que queres usar"
+        !interactionEnabled -> "A confirmar jogada…"
+        waitingForRoll -> if (diceCupMode) "Toca nos dados para lançar" else "Lançar dados"
+        else -> "A aguardar"
     }
-
-    Row(
-        modifier = modifier
-            .shadow(10.dp, RoundedCornerShape(22.dp))
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(Color(0xFF1F3633), Color(0xFF17242E))
-                )
-            )
-            .border(
-                width = 2.dp,
-                color = if (canRoll) BrassGold else currentColor.primaryColor.copy(alpha = 0.65f),
-                shape = RoundedCornerShape(22.dp)
-            )
-            .clickable(
-                enabled = canRoll,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = BrassGold),
-                onClick = onRollClick
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("roll_dice_button"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    val shape = RoundedCornerShape(18.dp)
+    BoxWithConstraints(
+        modifier = modifier.clip(shape)
+            .background(Brush.horizontalGradient(listOf(WoodCard, WoodElevated)))
+            .border(1.5.dp, if (isHumanTurn) BrassGold else currentColor.primaryColor.copy(alpha = .6f), shape)
+            .clickable(enabled = canRoll, onClick = onRollClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag("roll_dice_button")
     ) {
-        // Left: Two True 3D Perspective Ivory Dice side-by-side (or Bonus badge when +20/+10 active)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isSelecting && activeBonusStep != null) {
-                Box(
-                    modifier = Modifier
-                        .height(58.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(BrassGold)
-                        .border(2.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 16.dp)
-                        .testTag("bonus_step_badge"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "+$activeBonusStep",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = com.example.ui.theme.WoodDark,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+        val compact = maxWidth < 310.dp
+        val faceSize = if (compact) 48.dp else 56.dp
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlayerAvatar(photoUrl = playerPhotoUrl, displayName = playerName,
+                size = if (compact) 36.dp else 44.dp, borderColor = currentColor.primaryColor,
+                borderWidth = 2.dp, fallbackColor = currentColor.darkColor)
+            Column(Modifier.weight(1f)) {
+                Text(playerName, color = CreamText, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(actionLabel, color = if (isHumanTurn) BrassGold else CreamText.copy(alpha = .8f),
+                    style = MaterialTheme.typography.labelMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            if (selecting && activeBonusStep != null) {
+                Box(Modifier.height(faceSize).clip(RoundedCornerShape(10.dp)).background(BrassGold)
+                    .padding(horizontal = 12.dp).testTag("bonus_step_badge"), contentAlignment = Alignment.Center) {
+                    Text("+$activeBonusStep", color = Color(0xFF34221A), fontWeight = FontWeight.ExtraBold)
                 }
             } else {
-                listOf(0 to diceValue, 1 to diceValue2).forEach { (slotIdx, value) ->
-                    val isAvailable = !isSelecting || slotIdx in remainingDieIndices
-                    val isSelected = isSelecting && isAvailable && selectedDieIndex == slotIdx
-                    val canSwitchThisDie = isSelecting && isHumanTurn && isAvailable && remainingDieIndices.size > 1
-                    val slotScale = when {
-                        isSelected -> 1.07f
-                        canRoll -> readyPulse
-                        isRolling -> diceScale
-                        !isAvailable -> 0.88f
-                        else -> 1f
+                listOf(diceValue, diceValue2).forEachIndexed { idx, value ->
+                    val available = !selecting || idx in remainingDieIndices
+                    val legal = !selecting || idx in playableDieIndices
+                    val highlighted = selecting && isHumanTurn && available && legal && selectedDieIndex == idx
+                    val canChoose = selecting && isHumanTurn && interactionEnabled && available && legal
+                    val description = when {
+                        !available -> "Dado ${idx + 1}: já utilizado"
+                        selecting && !legal && isHumanTurn -> "Dado ${idx + 1}: $value, sem movimento legal"
+                        canRoll -> "Lançar os dois dados"
+                        else -> "Dado ${idx + 1}: $value casas"
                     }
-
-                    Box(
-                        modifier = Modifier
-                            .size(60.dp)
-                            .scale(slotScale)
-                            .clip(RoundedCornerShape(14.dp))
-                            .then(
-                                if (isSelected) {
-                                    Modifier.background(BrassGold.copy(alpha = 0.14f))
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clickable(enabled = canSwitchThisDie) { onSelectDie(slotIdx) }
-                            .testTag("die_slot_$slotIdx"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Dice3DCube(
-                            value = value,
-                            accentColor = currentColor.primaryColor,
-                            isRolling = isRolling,
-                            isSelected = isSelected,
-                            dimmed = !isAvailable,
-                            spinSeed = slotIdx,
-                            modifier = Modifier.size(58.dp)
-                        )
+                    val slotShape = RoundedCornerShape(11.dp)
+                    Box(Modifier.size(faceSize).alpha(if (!available) .32f else if (selecting && isHumanTurn && !legal) .54f else 1f)
+                        .clip(slotShape).background(if (highlighted) BrassGold else Color(0xFF856846))
+                        .border(if (highlighted) 2.5.dp else 1.dp, if (highlighted) Color(0xFFFFF0AA) else Color(0xFFC49B64), slotShape)
+                        .clickable(enabled = canChoose || canRoll, role = Role.Button) {
+                            if (canRoll) onRollClick() else onSelectDie(idx)
+                        }
+                        .semantics { contentDescription = description; selected = highlighted }
+                        .testTag("die_slot_$idx").padding(3.dp), contentAlignment = Alignment.Center) {
+                        if (rolling) {
+                            Dice3DCube(value = value, accentColor = currentColor.primaryColor,
+                                isRolling = true, isSelected = false, dimmed = false, spinSeed = idx,
+                                modifier = Modifier.fillMaxSize())
+                        } else {
+                            DiceFace(value = value, selected = highlighted)
+                        }
                     }
                 }
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.width(12.dp))
-
-        // Right: Turn prompt & action button pill
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(currentColor.primaryColor)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.turn_of, playerName),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CreamText,
-                    maxLines = 1
-                )
-            }
-            Text(
-                text = actionLabel,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (canRoll || isSelecting) BrassGold else CreamText.copy(alpha = 0.85f),
-                maxLines = 1
-            )
-        }
-
-        if (canRoll) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(currentColor.primaryColor),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Casino,
-                    contentDescription = stringResource(R.string.roll_dice),
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
-                )
+@Composable
+private fun DiceFace(value: Int, selected: Boolean) {
+    val positions = when (value.coerceIn(1, 6)) {
+        1 -> listOf(4)
+        2 -> listOf(0, 8)
+        3 -> listOf(0, 4, 8)
+        4 -> listOf(0, 2, 6, 8)
+        5 -> listOf(0, 2, 4, 6, 8)
+        else -> listOf(0, 2, 3, 5, 6, 8)
+    }
+    val radiusShape = RoundedCornerShape(8.dp)
+    Box(Modifier.fillMaxSize().clip(radiusShape).background(
+        Brush.verticalGradient(if (selected) listOf(Color(0xFFFFF5D5), Color(0xFFF4D38D))
+        else listOf(Color(0xFFFFFBF2), Color(0xFFD3C5B2)))
+    ).border(1.dp, Color(0xFFB6A284), radiusShape)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val side = size.minDimension
+            val r = side * .075f
+            for (position in positions) {
+                val center = Offset(size.width*(.24f + .26f*(position%3)),
+                    size.height*(.24f + .26f*(position/3)))
+                drawCircle(Color.White.copy(alpha = .75f), r*1.12f, center + Offset(0f, 1.2f))
+                drawCircle(if (selected) Color(0xFF663B25) else Color(0xFF282B31), r, center)
             }
         }
     }

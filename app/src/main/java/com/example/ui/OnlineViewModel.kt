@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -139,6 +140,8 @@ class OnlineViewModel(
     private var outcomeRecordedForMatchId: String? = null
     private var potClaimedForMatchId: String? = null
     private var lastLoadedMemberSet: Set<String> = emptySet()
+    private var profileRoomId: String? = null
+    private var roomProfileJob: Job? = null
 
     val userProfile: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile(currentUserId)
         .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
@@ -260,14 +263,39 @@ class OnlineViewModel(
                     botJob?.cancel()
                     soundManager.updateFinalStretchTension(false)
                     lastLoadedMemberSet = emptySet()
+                    profileRoomId = null
+                    roomProfileJob?.cancel()
+                    _roomMemberProfiles.value = emptyMap()
                     return@collect
                 }
 
-                val memberSet = match.memberUids.toSet()
-                if (memberSet != lastLoadedMemberSet) {
+                val memberSet = match.memberUids.filter { it.isNotBlank() }.toSet()
+                if (memberSet != lastLoadedMemberSet || profileRoomId != match.id) {
+                    val sameRoom = profileRoomId == match.id
+                    profileRoomId = match.id
                     lastLoadedMemberSet = memberSet
-                    launch {
-                        _roomMemberProfiles.value = repository.getPlayerProfilesMap(match.memberUids)
+                    roomProfileJob?.cancel()
+                    _roomMemberProfiles.value = if (sameRoom)
+                        _roomMemberProfiles.value.filterKeys { it in memberSet } else emptyMap()
+                    val observedRoomId = match.id
+                    roomProfileJob = launch {
+                        memberSet.forEach { uid ->
+                            launch {
+                                repository.observeMyPlayerProfile(uid)
+                                    .retryWhen { cause, attempt ->
+                                        if (cause is CancellationException) throw cause
+                                        delay((2_000L * (attempt + 1).coerceAtMost(15L)))
+                                        true
+                                    }
+                                    .collect { entry ->
+                                        if (profileRoomId == observedRoomId && uid in lastLoadedMemberSet) {
+                                            val old = _roomMemberProfiles.value
+                                            _roomMemberProfiles.value = if (entry != null && entry.userId == uid)
+                                                old + (uid to entry) else old - uid
+                                        }
+                                    }
+                            }
+                        }
                     }
                 }
 
@@ -1391,6 +1419,7 @@ class OnlineViewModel(
     }
 
     override fun onCleared() {
+        roomProfileJob?.cancel()
         liveVoiceManager?.release()
         soundManager.release()
         voiceManager.release()

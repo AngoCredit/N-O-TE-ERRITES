@@ -23,12 +23,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
 import com.example.game.GameEngine
@@ -74,21 +70,22 @@ fun LudoBoardView(
     canSelectPawn: Boolean,
     modifier: Modifier = Modifier,
     serverChoices: Map<Pair<PlayerColor, Int>, List<GameEngine.MoveChoice>>? = null,
-    activeShields: Map<Pair<PlayerColor, Int>, Int> = emptyMap()
+    activeShields: Map<Pair<PlayerColor, Int>, Int> = emptyMap(),
+    chosenDieIndex: Int? = null
 ) {
     var boardPx by remember { mutableStateOf(IntSize.Zero) }
     fun choicesFor(pawn: Pawn): List<GameEngine.MoveChoice> =
         serverChoices?.get(pawn.color to pawn.id) ?: if (serverChoices == null) GameEngine.legalChoicesForPawn(state, pawn) else emptyList()
-    val selectableKeys = remember(state, canSelectPawn, serverChoices) {
-        if (canSelectPawn && state.phase == TurnPhase.SELECTING_PAWN)
-            state.pawns.filter { choicesFor(it).isNotEmpty() }
-                .map { it.color to it.id }.toSet()
-        else emptySet()
+    val concreteChoices = remember(state, canSelectPawn, serverChoices, chosenDieIndex) {
+        if (!canSelectPawn || state.phase != TurnPhase.SELECTING_PAWN) emptyMap()
+        else state.pawns.mapNotNull { pawn ->
+            DieSelection.choice(choicesFor(pawn), chosenDieIndex, state.activeBonusStep != null)
+                ?.let { (pawn.color to pawn.id) to it }
+        }.toMap()
     }
+    val selectableKeys = concreteChoices.keys
     val visibleMovableKeys = if (canSelectPawn) selectableKeys else state.movablePawnKeys
-    var pickedPawn by remember(state.pawns, state.currentTurnIndex, state.phase,
-        state.remainingDieIndices, state.diceValue, state.diceValue2, state.pendingBonusSteps,
-        canSelectPawn, serverChoices) { mutableStateOf<Pawn?>(null) }
+    val latestPawnClick by rememberUpdatedState(onPawnClick)
     val infiniteTransition = rememberInfiniteTransition(label = "pawn_pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 0.90f,
@@ -150,7 +147,7 @@ fun LudoBoardView(
             .testTag("ludo_board")
             .onSizeChanged { boardPx = it }
             .pointerInput(state.pawns, selectableKeys, boardPx, state.currentTurnIndex, state.phase,
-                state.remainingDieIndices, state.diceValue, state.diceValue2, state.pendingBonusSteps, canSelectPawn, serverChoices) {
+                state.remainingDieIndices, state.diceValue, state.diceValue2, state.pendingBonusSteps, canSelectPawn, concreteChoices) {
                 detectTapGestures { tapOffset ->
                     if (boardPx.width <= 0 || boardPx.height <= 0) return@detectTapGestures
                     val normX = tapOffset.x / boardPx.width
@@ -169,7 +166,9 @@ fun LudoBoardView(
                             ?: BoardGeometry.getPawnBoardPoint(hitPawn)
                         val dist = hypot((pt.xF - normX).toDouble(), (pt.yF - normY).toDouble())
                         if (dist <= 0.068) {
-                            pickedPawn = hitPawn
+                            concreteChoices[hitPawn.color to hitPawn.id]?.let { choice ->
+                                latestPawnClick(hitPawn, choice.dieIndex)
+                            }
                         }
                     }
                 }
@@ -328,39 +327,7 @@ fun LudoBoardView(
         }
     }
 
-    // Select a concrete die for the chosen pawn in one action. No separate async
-    // die-selection write is needed before movement.
-    val selection = pickedPawn
-    if (canSelectPawn && selection != null) {
-        val choices = choicesFor(selection)
-        if (choices.isNotEmpty()) {
-            AlertDialog(
-                onDismissRequest = { pickedPawn = null },
-                title = { Text("Peão ${selection.id + 1} · ${selection.color.defaultName}") },
-                text = {
-                    Column {
-                        Text("Escolhe quantas casas queres avançar.")
-                        choices.forEach { choice ->
-                            Button(
-                                onClick = {
-                                    pickedPawn = null
-                                    onPawnClick(selection, choice.dieIndex)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(when {
-                                    selection.isInBase -> "Sair da base (dado ${choice.steps})"
-                                    choice.dieIndex == null -> "Bónus: +${choice.steps} casas"
-                                    else -> "Dado ${choice.dieIndex + 1} · ${choice.steps} casas"
-                                })
-                            }
-                        }
-                    }
-                },
-                confirmButton = { TextButton(onClick = { pickedPawn = null }) { Text("Cancelar") } }
-            )
-        }
-    }
+
 }
 
 private fun DrawScope.drawNormalizedCell(

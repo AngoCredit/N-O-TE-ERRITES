@@ -143,3 +143,24 @@ test('disconnect and rejoin preserve room, powers, score and original deadline',
  clock+=140000;
  r=await req({op:'poll',code});assert.equal(r.body.status,'FINISHED');assert.equal(r.body.remainingMs,0);assert.equal(r.body.draw,true);
 });
+
+test('avatar lookup is separate, only for room members; no UID or other profile fields',async()=>{
+ const store=memory();store.rooms.set(code,start());
+ let uid='stranger',reads=0;
+ const fn=createChallengeHandler({store,enabled:()=>true,verifyToken:async()=>claim(uid),isGamePlayer:async()=>true,now:()=>now,
+ loadAvatarProfiles:async ids=>{reads++;assert.deepEqual(ids,['a','b']);return {a:'https://lh3.googleusercontent.com/a/example',b:'data:image/jpeg;base64,AAAA',stranger:'https://lh3.googleusercontent.com/a/other'}}});
+ const body={protocol:151,op:'avatars',code};
+ assert.equal((await fn({method:'POST',auth,body})).status,404);assert.equal(reads,0);
+ uid='a';
+ assert.equal((await fn({method:'POST',auth,body:{...body,uid:'stranger'}})).status,400);
+ const r=await fn({method:'POST',auth,body});
+ assert.equal(r.status,200);assert.equal(reads,1);
+ assert.deepEqual(r.body,{protocol:151,avatars:{RED:'https://lh3.googleusercontent.com/a/example',...Object.fromEntries(start().players.filter(p=>p.uid==='b').map(p=>[p.color,'data:image/jpeg;base64,AAAA']))}});
+});
+
+test('avatar validation rejects foreign and insecure URLs, HTML and oversized payloads',async()=>{
+ const {safeAvatar}=await import('./challenge-avatars.mjs');
+ for(const x of ['http://lh3.googleusercontent.com/x','https://googleusercontent.com.evil.test/x','https://127.0.0.1/x','https://name@lh3.googleusercontent.com/x','data:text/html;base64,AAAA','data:image/svg+xml;base64,AAAA','data:image/jpeg;base64,'+'A'.repeat(65001)])assert.equal(safeAvatar(x),null);
+ assert.equal(safeAvatar('https://lh3.googleusercontent.com/a/x'),'https://lh3.googleusercontent.com/a/x');
+ assert.equal(safeAvatar('data:image/png;base64,AAAA'),'data:image/png;base64,AAAA');
+});

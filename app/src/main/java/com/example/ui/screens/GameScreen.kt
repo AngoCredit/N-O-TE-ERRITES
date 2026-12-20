@@ -78,6 +78,8 @@ import com.example.game.PlayerControl
 import com.example.game.TurnPhase
 import com.example.ui.components.BoardWithModernEffects
 import com.example.ui.components.DiceCupControl
+import com.example.ui.components.rememberTableDieSelection
+import com.example.ui.components.PlayerAvatar
 import com.example.ui.components.LudoBoardView
 import com.example.ui.components.RulesDialog
 import com.example.ui.theme.BrassGold
@@ -97,10 +99,14 @@ fun GameScreen(
     onPawnClick: (Pawn, Int?) -> Unit,
     onToggleSound: () -> Unit,
     onRestartMatch: () -> Unit,
-    onExitToLobby: () -> Unit
+    onExitToLobby: () -> Unit,
+    localPhotoUrl: String? = null
 ) {
     var showRules by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
+    val diceSelection = rememberTableDieSelection(state, state.currentPlayer.control == PlayerControl.HUMAN)
+    val soloHumanPhoto = localPhotoUrl.takeIf { state.activePlayers.count { it.control == PlayerControl.HUMAN } == 1 }
+
 
     BackHandler {
         if (state.phase == TurnPhase.GAME_OVER) {
@@ -149,6 +155,7 @@ fun GameScreen(
                             state = state,
                             onPawnClick = onPawnClick,
                             canSelectPawn = state.currentPlayer.control == PlayerControl.HUMAN,
+                            chosenDieIndex = diceSelection.selected,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -169,19 +176,21 @@ fun GameScreen(
                             soundEnabled = soundEnabled
                         )
                         EventCalloutBanner(state)
-                        PlayerScoreStrip(state)
+                        PlayerScoreStrip(state, soloHumanPhoto = soloHumanPhoto)
                         DiceCupControl(
                             diceValue = state.diceValue,
                             diceValue2 = state.diceValue2,
                             remainingDieIndices = state.remainingDieIndices,
-                            selectedDieIndex = state.selectedDieIndex,
+                            selectedDieIndex = diceSelection.selected,
+                        playableDieIndices = diceSelection.playable,
                             phase = state.phase,
                             currentColor = state.currentPlayer.color,
                             playerName = state.currentPlayer.name,
+                            playerPhotoUrl = soloHumanPhoto.takeIf { state.currentPlayer.control == PlayerControl.HUMAN },
                             isHumanTurn = state.currentPlayer.control == PlayerControl.HUMAN,
                             diceCupMode = state.rules.diceCupMode,
                             onRollClick = onRollClick,
-                            onSelectDie = onSelectDie,
+                            onSelectDie = diceSelection.select,
                             activeBonusStep = state.activeBonusStep,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -214,6 +223,7 @@ fun GameScreen(
 
                     PlayerScoreStrip(
                         state = state,
+                        soloHumanPhoto = soloHumanPhoto,
                         modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)
                     )
 
@@ -229,6 +239,7 @@ fun GameScreen(
                             state = state,
                             onPawnClick = onPawnClick,
                             canSelectPawn = state.currentPlayer.control == PlayerControl.HUMAN,
+                            chosenDieIndex = diceSelection.selected,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -237,14 +248,16 @@ fun GameScreen(
                         diceValue = state.diceValue,
                         diceValue2 = state.diceValue2,
                         remainingDieIndices = state.remainingDieIndices,
-                        selectedDieIndex = state.selectedDieIndex,
+                        selectedDieIndex = diceSelection.selected,
+                        playableDieIndices = diceSelection.playable,
                         phase = state.phase,
                         currentColor = state.currentPlayer.color,
                         playerName = state.currentPlayer.name,
+                            playerPhotoUrl = soloHumanPhoto.takeIf { state.currentPlayer.control == PlayerControl.HUMAN },
                         isHumanTurn = state.currentPlayer.control == PlayerControl.HUMAN,
                         diceCupMode = state.rules.diceCupMode,
                         onRollClick = onRollClick,
-                        onSelectDie = onSelectDie,
+                        onSelectDie = diceSelection.select,
                         activeBonusStep = state.activeBonusStep,
                         modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)
                     )
@@ -407,7 +420,8 @@ private fun EventCalloutBanner(
 @Composable
 private fun PlayerScoreStrip(
     state: GameState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    soloHumanPhoto: String? = null
 ) {
     Row(
         modifier = modifier,
@@ -418,6 +432,7 @@ private fun PlayerScoreStrip(
             val finishedCount = state.pawns.count { it.color == player.color && it.isFinished }
             PlayerMiniCard(
                 player = player,
+                photoUrl = soloHumanPhoto.takeIf { player.control == PlayerControl.HUMAN },
                 finishedCount = finishedCount,
                 isTurn = isTurn,
                 modifier = Modifier.weight(1f)
@@ -429,6 +444,7 @@ private fun PlayerScoreStrip(
 @Composable
 private fun PlayerMiniCard(
     player: PlayerConfig,
+    photoUrl: String?,
     finishedCount: Int,
     isTurn: Boolean,
     modifier: Modifier = Modifier
@@ -448,6 +464,9 @@ private fun PlayerMiniCard(
             .padding(horizontal = 8.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        PlayerAvatar(photoUrl = photoUrl, displayName = player.name, size = 34.dp,
+            borderColor = if (isTurn) BrassGold else player.color.primaryColor, fallbackColor = player.color.darkColor)
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = player.name,
             style = MaterialTheme.typography.labelSmall,

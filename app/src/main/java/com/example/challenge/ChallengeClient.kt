@@ -82,7 +82,19 @@ internal data class ChallengeRoom(
 
 internal class ChallengeHttpException(val status: Int,message: String): IOException(message)
 
-internal suspend fun challengeRequest(user: FirebaseUser, body: JSONObject): ChallengeRoom {
+internal suspend fun challengeRequest(user: FirebaseUser, body: JSONObject): ChallengeRoom =
+    ChallengeRoom.parse(challengeJsonRequest(user, body))
+
+internal suspend fun challengeAvatars(user: FirebaseUser, code: String): Map<PlayerColor, String> {
+    val data = challengeJsonRequest(user, requestBody("avatars").put("code", code), maxBytes = 270_000)
+    require(data.getInt("protocol") == CHALLENGE_PROTOCOL)
+    val photos = data.getJSONObject("avatars")
+    return PlayerColor.entries.mapNotNull { color ->
+        com.example.ui.components.safeAvatarPhoto(photos.optString(color.name))?.let { color to it }
+    }.toMap()
+}
+
+private suspend fun challengeJsonRequest(user: FirebaseUser, body: JSONObject, maxBytes: Int = 65_536): JSONObject {
     val token=user.getIdToken(false).await().token ?: throw IOException("Sessão indisponível.")
     return withContext(Dispatchers.IO) {
         val conn=URL(ENDPOINT).openConnection() as HttpURLConnection
@@ -102,14 +114,14 @@ internal suspend fun challengeRequest(user: FirebaseUser, body: JSONObject): Cha
                 while (true) {
                     val n=it.read(buffer)
                     if(n<0)break
-                    if(out.size()+n>65536)throw IOException("Resposta inválida.")
+                    if(out.size()+n>maxBytes)throw IOException("Resposta inválida.")
                     out.write(buffer,0,n)
                 }
                 out.toByteArray()
             } ?: byteArrayOf()
             val json=try { JSONObject(bytes.toString(Charsets.UTF_8)) } catch (_: Exception) { JSONObject() }
             if(status !in 200..299)throw ChallengeHttpException(status,json.optString("error","Desafio indisponível.").take(160))
-            ChallengeRoom.parse(json)
+            json
         } finally {conn.disconnect()}
     }
 }

@@ -20,6 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,9 +55,12 @@ fun PlayerAvatar(
     fallbackColor: Color = FeltEmerald,
     onClick: (() -> Unit)? = null
 ) {
-    val cleanUrl = photoUrl?.trim().orEmpty()
-    val decodedBitmap = remember(cleanUrl) {
-        if (cleanUrl.startsWith("data:image/")) decodeDataUrlToImageBitmap(cleanUrl) else null
+    val cleanUrl = remember(photoUrl) { safeAvatarPhoto(photoUrl).orEmpty() }
+    var decodedBitmap by remember(cleanUrl) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(cleanUrl) {
+        if (cleanUrl.startsWith("data:image/")) {
+            decodedBitmap = withContext(Dispatchers.IO) { decodeDataUrlToImageBitmap(cleanUrl) }
+        }
     }
 
     val baseModifier = modifier
@@ -78,7 +85,7 @@ fun PlayerAvatar(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://") -> {
+            cleanUrl.startsWith("https://") -> {
                 SubcomposeAsyncImage(
                     model = cleanUrl,
                     contentDescription = "Foto de perfil de $displayName",
@@ -111,13 +118,35 @@ private fun InitialsFallback(displayName: String, size: Dp) {
     )
 }
 
+// Accept existing uploaded avatars (small inline JPEG/PNG/WebP) and Google profile HTTPS URLs.
+internal fun safeAvatarPhoto(raw: String?): String? {
+    val value = raw?.trim()?.takeIf { it.length in 1..65_000 } ?: return null
+    if (value.startsWith("data:image/")) {
+        val prefix = value.substringBefore(',') 
+        val encoded = value.substringAfter(',', "")
+        return value.takeIf { prefix in setOf("data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64") &&
+            encoded.isNotEmpty() && encoded.all { c -> c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in "+/=" } }
+    }
+    if (value.length > 2048) return null
+    val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    return value.takeIf { uri.scheme == "https" && uri.userInfo == null && uri.port in listOf(-1,443) &&
+        (host == "googleusercontent.com" || host.endsWith(".googleusercontent.com") ||
+            host == "ggpht.com" || host.endsWith(".ggpht.com")) }
+}
+
 private fun decodeDataUrlToImageBitmap(dataUrl: String): ImageBitmap? {
     return try {
         val commaIdx = dataUrl.indexOf(',')
-        if (commaIdx < 0) return null
-        val base64Part = dataUrl.substring(commaIdx + 1)
-        val bytes = Base64.decode(base64Part, Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        if (commaIdx < 0 || dataUrl.length > 65_000) return null
+        val bytes = Base64.decode(dataUrl.substring(commaIdx + 1), Base64.DEFAULT)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth !in 1..2048 || bounds.outHeight !in 1..2048) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 256) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
     } catch (_: Exception) {
         null
     }
@@ -136,7 +165,7 @@ suspend fun compressPickedImageToAvatarDataUrl(context: Context, uri: Uri): Stri
             if (srcW <= 0 || srcH <= 0) return@withContext null
 
             var sampleSize = 1
-            while (srcW / sampleSize > 512 && srcH / sampleSize > 512) {
+            while (srcW / sampleSize > 512 || srcH / sampleSize > 512) {
                 sampleSize *= 2
             }
 

@@ -74,7 +74,7 @@ class OnlineMatchRepository(
                 existingWins = snap.getLong("wins") ?: 0L
                 existingMatches = snap.getLong("matchesPlayed") ?: 0L
                 val existingPhoto = snap.getString("photoUrl")
-                if (!existingPhoto.isNullOrBlank() && existingPhoto.startsWith("data:image/")) {
+                if (!existingPhoto.isNullOrBlank() && (existingPhoto.startsWith("data:image/") || authPhoto == null)) {
                     effectivePhoto = existingPhoto
                 }
                 val updates = mutableMapOf<String, Any>(
@@ -153,11 +153,9 @@ class OnlineMatchRepository(
                 publicRef.set(payload).await()
             } else {
                 val existingPublicPhoto = publicSnap.getString("photoUrl")
-                val resolvedPhoto = if (!existingPublicPhoto.isNullOrBlank() && existingPublicPhoto.startsWith("data:image/")) {
-                    existingPublicPhoto
-                } else {
-                    photo
-                }
+                // Prefer the user's current saved photo, rather than keeping an older public custom photo.
+                val resolvedPhoto = photo?.takeIf { it.isNotBlank() } ?: existingPublicPhoto
+
                 val updates = mutableMapOf<String, Any>(
                     "displayName" to safeName,
                     "displayNameLower" to nameLower,
@@ -182,20 +180,12 @@ class OnlineMatchRepository(
             ?: return Result.failure(IllegalStateException("É necessário iniciar sessão."))
         return try {
             require(photoDataUrl.length <= 64500) { "Imagem demasiado grande." }
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "photoUrl" to photoDataUrl,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            runCatching {
-                db.collection("playerProfiles").document(uid).update(
-                    mapOf(
-                        "photoUrl" to photoDataUrl,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
+            // Atomic private + public profile update. Do not report success on a partial write.
+            val batch = db.batch()
+            val fields = mapOf("photoUrl" to photoDataUrl, "updatedAt" to FieldValue.serverTimestamp())
+            batch.update(db.collection("users").document(uid), fields)
+            batch.update(db.collection("playerProfiles").document(uid), fields)
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

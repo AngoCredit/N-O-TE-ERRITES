@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {PROTOCOL,COLORS,newRoom,applyAction,expireRoom,publicRoom,validCode,rollDice} from './challenge-engine.mjs';
 import {roomCodeFor} from './challenge-store.mjs';
+import {roomAvatars} from './challenge-avatars.mjs';
 const uidOk=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 const idOk=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
@@ -14,7 +15,7 @@ export function validRequest(b){
  if(b.op==='create')return exact(b,['protocol','op','id','color','capacity'])&&idOk(b.id)&&COLORS.includes(b.color)&&[2,4].includes(b.capacity);
  if(b.op==='adminInspect')return exact(b,['protocol','op','code'])&&validCode(b.code);
  if(b.op==='adminGrant')return exact(b,['protocol','op','code','id','revision','color','diamonds','hats','reason'])&&validCode(b.code)&&idOk(b.id)&&int(b.revision,1,Number.MAX_SAFE_INTEGER)&&COLORS.includes(b.color)&&int(b.diamonds,0,100)&&int(b.hats,0,10)&&(b.diamonds+b.hats>0)&&typeof b.reason==='string'&&b.reason.trim()===b.reason&&b.reason.length>=3&&b.reason.length<=120&&!/[\x00-\x1f\x7f]/.test(b.reason);
- if(b.op==='poll')return exact(b,['protocol','op','code'])&&validCode(b.code);
+ if(['poll','avatars'].includes(b.op))return exact(b,['protocol','op','code'])&&validCode(b.code);
  if(b.op==='join')return exact(b,['protocol','op','code','id'])&&validCode(b.code)&&idOk(b.id);
  const keys=['protocol','op','code','id','revision'];
  if(!validCode(b.code)||!idOk(b.id)||!int(b.revision,1,Number.MAX_SAFE_INTEGER))return false;
@@ -22,7 +23,7 @@ export function validRequest(b){
  if(b.op==='shield')return exact(b,[...keys,'pawnId'])&&int(b.pawnId,0,3);
  return ['start','cancel','roll','reroll','pass'].includes(b.op)&&exact(b,keys);
 }
-export function createChallengeHandler({store,verifyToken,isGamePlayer,isAdmin=()=>false,enabled=()=>false,adminEnabled=()=>false,now=Date.now,roller=rollDice}){
+export function createChallengeHandler({store,verifyToken,isGamePlayer,loadAvatarProfiles=async()=>({}),isAdmin=()=>false,enabled=()=>false,adminEnabled=()=>false,now=Date.now,roller=rollDice}){
  return async function handle({method,auth,body}){
   if(method!=='POST')return fail(405,'Método inválido.');
   if(!enabled())return fail(503,'Desafio ainda desativado.');
@@ -46,6 +47,11 @@ export function createChallengeHandler({store,verifyToken,isGamePlayer,isAdmin=(
    let room=await store.read(body.code);
    if(!room)return fail(404,'Sala indisponível ou expirada.');
    if(!adminOp&&op!=='join'&&!room.players.some(p=>p.uid===uid))return fail(404,'Sala indisponível.');
+   if(op==='avatars'){
+    // Membership has already been checked above. Only exact participants' public images.
+    const photos=await loadAvatarProfiles(room.players.map(p=>p.uid));
+    return result(200,{protocol:PROTOCOL,avatars:roomAvatars(room.players,photos)});
+   }
    const timed=expireRoom(room,now());
    if(timed!==room){
     if(!(await store.write(room.code,room.revision,timed)))return fail(409,'Sala atualizada. Tenta novamente.');

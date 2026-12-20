@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 // NTE_CAMPAIGNS_140
 import com.example.data.OnlineMatchRepository
+import com.example.data.PlayerDirectoryEntry
 import com.example.ui.GameViewModel
 import com.example.ui.OnlineViewModel
 import com.example.ui.screens.AuthScreen
@@ -315,6 +316,9 @@ private fun AuthenticatedApp(
         composable(ROUTE_GAME) {
             GameScreen(
                 state = gameState,
+                localPhotoUrl = com.example.ui.components.safeAvatarPhoto(
+                    (userProfileState as? com.example.ui.UiState.Success)?.data?.photoUrl
+                ) ?: com.example.ui.components.safeAvatarPhoto(myPlayerProfile?.photoUrl) ?: user.photoUrl?.toString(),
                 soundEnabled = soundEnabled,
                 onRollClick = gameViewModel::onHumanRollClicked,
                 onSelectDie = gameViewModel::onHumanDieSelected,
@@ -348,6 +352,13 @@ private fun AuthenticatedApp(
                 }
             }
             val boardState = activeMatch?.let { onlineViewModel.effectiveBoardState(it) }
+            val savedOwnPhoto = (userProfileState as? com.example.ui.UiState.Success)?.data?.photoUrl
+            val ownEntry = roomMemberProfiles[user.uid] ?: myPlayerProfile
+                ?: PlayerDirectoryEntry(userId = user.uid, displayName = displayName)
+            val ownPhoto = com.example.ui.components.safeAvatarPhoto(savedOwnPhoto)
+                ?: com.example.ui.components.safeAvatarPhoto(ownEntry.photoUrl) ?: user.photoUrl?.toString()
+            val visibleRoomProfiles = roomMemberProfiles + (user.uid to ownEntry.copy(photoUrl = ownPhoto))
+
             OnlineRoomScreen(
                 match = activeMatch,
                 duelHistoryMatches = (myMatchesState as? com.example.ui.UiState.Success)?.data,
@@ -355,7 +366,7 @@ private fun AuthenticatedApp(
                 currentUserId = user.uid,
                 friendshipsState = friendshipsState,
                 friendProfilesMap = friendProfilesMap,
-                roomMemberProfiles = roomMemberProfiles,
+                roomMemberProfiles = visibleRoomProfiles,
                 roomMessages = roomMessages,
                 activeEmojiBursts = activeEmojiBursts,
                 sentInvites = sentInvites,
