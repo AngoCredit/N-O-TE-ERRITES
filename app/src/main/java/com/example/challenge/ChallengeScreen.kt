@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.PlayerColor
+import com.example.ui.components.NteMatchWallet
 import com.example.ui.components.LudoBoardView
 import com.example.ui.components.VictoryReactionBadge
 import com.example.ui.components.DiceCupControl
@@ -34,7 +35,7 @@ import org.json.JSONObject
 
 @Composable
 fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit,
-    soundEnabled: Boolean = true, onToggleSound: (() -> Unit)? = null) {
+    soundEnabled: Boolean = true, onToggleSound: (() -> Unit)? = null, walletChips: Long? = null) {
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
     var room by remember { mutableStateOf<ChallengeRoom?>(null) }
@@ -144,6 +145,10 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit,
                 )
             }
         }
+        if (x != null && x.status == "PLAYING") {
+            NteMatchWallet(chips = walletChips, diamonds = x.diamonds, hats = x.hats,
+                challengePowers = true, modifier = Modifier.padding(bottom = 6.dp))
+        }
         if(error.isNotBlank())Text(error,color=Color(0xFFFFB4A9),modifier=Modifier.padding(vertical=4.dp))
         if(pendingJson.isNotBlank()){
             Row(verticalAlignment=Alignment.CenterVertically){
@@ -237,7 +242,6 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit,
                         modifier=Modifier.fillMaxWidth(),playableDieIndices=diceSelection.playable,
                         playerPhotoUrl=mover?.let{avatarFor(it)},interactionEnabled=mayPlay,waitingForRoll=x.phase=="ROLL")
                     if(x.canPass)Button(enabled=mayPlay,onClick={action("pass")},modifier=Modifier.fillMaxWidth()){Text("Confirmar / passar a vez")}
-                    Text("💎 "+x.diamonds+"  ·  🧙 "+x.hats,color=gold,fontSize=19.sp)
                     OutlinedButton(enabled=mayPlay&&x.canReroll,onClick={prompt="reroll"},modifier=Modifier.fillMaxWidth()){Text("💎 Repetir ambos · "+x.rerollCost)}
                     OutlinedButton(enabled=mayPlay&&x.shieldPawnIds.isNotEmpty(),onClick={prompt="shield"},modifier=Modifier.fillMaxWidth()){Text("🧙 Proteger peão · 1 chapéu")}
                     x.shields.forEach{(k,n)->Text("Escudo "+k.first.defaultName+" "+(k.second+1)+": "+n+" turnos",color=Color(0xFF9FFFD1))}

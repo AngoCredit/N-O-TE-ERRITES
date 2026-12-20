@@ -1,6 +1,7 @@
 // NTE_VISUAL_131
 package com.example.ui.screens
 
+import com.example.ui.components.NteMatchWallet
 import com.example.ui.components.NteVictoryMedallion
 import com.example.ui.components.VictoryReactionBadge
 import com.example.ui.components.nteResultGradient
@@ -9,6 +10,8 @@ import com.example.ui.components.NteDuelConnection
 import com.example.ui.components.NteDuelHistory
 import com.example.ui.components.NteDuelColorPicker
 import com.example.data.isDuel
+import com.example.data.serverManagedRoom
+import com.example.ui.components.nteRoomPresenceNotice
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -169,7 +172,8 @@ fun OnlineRoomScreen(
     onStopAndSendVoiceRecording: () -> Unit,
     onCancelVoiceRecording: () -> Unit,
     onToggleVoiceSpeaker: () -> Unit,
-    onBackToLobby: () -> Unit
+    onBackToLobby: () -> Unit,
+    walletChips: Long? = null
 ) {
     var showRules by remember { mutableStateOf(false) }
     var showChat by remember { mutableStateOf(false) }
@@ -195,7 +199,8 @@ fun OnlineRoomScreen(
         }
     }
 
-    if (match != null && match.isDuel && currentUserId in match.memberUids && match.status in listOf("WAITING", "PLAYING")) {
+    val presenceNotice = if (match != null && match.serverManagedRoom && currentUserId in match.memberUids && match.status in listOf("WAITING", "PLAYING")) nteRoomPresenceNotice(match,currentUserId) else null
+    if (match != null && !match.serverManagedRoom && match.isDuel && currentUserId in match.memberUids && match.status in listOf("WAITING", "PLAYING")) {
         NteDuelConnection(match, currentUserId, onBackToLobby)
     }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -221,7 +226,7 @@ fun OnlineRoomScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(color = BrassGold)
-                    Text("A ligar à sala online…", color = CreamText)
+                    Text(errorMessage ?: "A ligar à sala online…", color = CreamText)
                     OutlinedButton(onClick = onBackToLobby) {
                         Text("Voltar", color = CreamText)
                     }
@@ -239,7 +244,7 @@ fun OnlineRoomScreen(
                 friendProfilesMap = friendProfilesMap,
                 roomMemberProfiles = roomMemberProfiles,
                 sentInvites = sentInvites,
-                socialNotice = socialNotice,
+                socialNotice = presenceNotice ?: socialNotice,
                 isBusy = isBusy,
                 errorMessage = errorMessage,
                 isMicRecording = isMicRecording,
@@ -270,11 +275,12 @@ fun OnlineRoomScreen(
         } else {
             OnlinePlayingBoardView(
                 match = match,
+                walletChips = walletChips,
                 state = boardState,
                 currentUserId = currentUserId,
                 friendshipsState = friendshipsState,
                 roomMemberProfiles = roomMemberProfiles,
-                socialNotice = socialNotice,
+                socialNotice = presenceNotice ?: socialNotice,
                 isBusy = isBusy,
                 errorMessage = errorMessage,
                 soundEnabled = soundEnabled,
@@ -765,6 +771,7 @@ private fun WaitingRoomView(
 @Composable
 private fun OnlinePlayingBoardView(
     match: OnlineMatch,
+    walletChips: Long?,
     state: GameState,
     currentUserId: String,
     friendshipsState: UiState<List<Friendship>>,
@@ -848,6 +855,7 @@ private fun OnlinePlayingBoardView(
                         onShowRules = onShowRules,
                         onToggleSound = onToggleSound
                     )
+                    NteMatchWallet(chips = walletChips)
                     OnlineBanner(state, socialNotice, errorMessage)
                     OnlinePlayerStrip(
                         state = state,
@@ -913,6 +921,7 @@ private fun OnlinePlayingBoardView(
                     onToggleSound = onToggleSound,
                     modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)
                 )
+                NteMatchWallet(chips = walletChips, modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp))
                 OnlineBanner(state, socialNotice, errorMessage, modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp))
                 OnlinePlayerStrip(
                     state = state,

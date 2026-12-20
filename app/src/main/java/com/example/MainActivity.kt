@@ -141,6 +141,9 @@ private fun AuthenticatedApp(
     val gameState by gameViewModel.gameState.collectAsStateWithLifecycle()
 
     val userProfileState by onlineViewModel.userProfile.collectAsStateWithLifecycle()
+    // Reuse the signed-in user's existing live profile; never use the room pot
+    // or an opponent's public profile as this player's wallet.
+    val matchWalletChips = (userProfileState as? com.example.ui.UiState.Success)?.data?.chips?.takeIf { it >= 0L }
     val myPlayerProfile by onlineViewModel.myPlayerProfile.collectAsStateWithLifecycle()
     val friendProfilesMap by onlineViewModel.friendProfilesMap.collectAsStateWithLifecycle()
     val onlinePlayersCount by onlineViewModel.onlinePlayersCount.collectAsStateWithLifecycle()
@@ -313,12 +316,13 @@ private fun AuthenticatedApp(
 
         composable(ROUTE_CHALLENGE) {
             ChallengeScreen(user = user, onBack = { navController.popBackStack(ROUTE_LOBBY, inclusive = false) },
-                soundEnabled = soundEnabled, onToggleSound = gameViewModel::toggleSound)
+                soundEnabled = soundEnabled, onToggleSound = gameViewModel::toggleSound, walletChips = matchWalletChips)
         }
 
         composable(ROUTE_GAME) {
             GameScreen(
                 state = gameState,
+                walletChips = matchWalletChips,
                 localPhotoUrl = com.example.ui.components.safeAvatarPhoto(
                     (userProfileState as? com.example.ui.UiState.Success)?.data?.photoUrl
                 ) ?: com.example.ui.components.safeAvatarPhoto(myPlayerProfile?.photoUrl) ?: user.photoUrl?.toString(),
@@ -364,6 +368,7 @@ private fun AuthenticatedApp(
 
             OnlineRoomScreen(
                 match = activeMatch,
+                walletChips = matchWalletChips,
                 duelHistoryMatches = (myMatchesState as? com.example.ui.UiState.Success)?.data,
                 boardState = boardState,
                 currentUserId = user.uid,

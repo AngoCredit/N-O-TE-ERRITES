@@ -83,6 +83,57 @@ object GameEngine {
         }
     }
 
+    // NTE_RULES_158: use the same legal-move validator for manual and automatic turns.
+    data class AutomaticMove(val pawn: Pawn, val dieIndex: Int, val opensBlockade: Boolean = false)
+
+    fun automaticMove(state: GameState): AutomaticMove? {
+        if (state.phase != TurnPhase.SELECTING_PAWN || state.activeBonusStep != null ||
+            state.activePlayers.isEmpty()) return null
+        val mine = state.pawns.filter { it.color == state.currentPlayer.color }
+        val remaining = state.remainingDieIndices.distinct().filter { it in 0..1 }
+        if (remaining.isEmpty() || (state.diceValue == state.diceValue2 && state.consecutiveSixes >= 3)) return null
+
+        // Open one existing two-piece barrier with the first die of a double.
+        // Never cross an opposing barrier or bypass the two-piece protected-cell limit.
+        if (state.diceValue == state.diceValue2 && remaining.size == 2 &&
+            state.consecutiveSixes < 3) {
+            val barrierMembers = mine.filter { it.progress in 0..75 }
+                .groupBy { it.progress }.values.filter { it.size == 2 }.flatten()
+                .sortedWith(compareByDescending<Pawn> { it.progress }.thenBy { it.id })
+            for (pawn in barrierMembers) {
+                val choices = legalChoicesForPawn(state, pawn)
+                val choice = choices.firstOrNull { it.dieIndex == state.selectedDieIndex }
+                    ?: choices.firstOrNull()
+                val index = choice?.dieIndex
+                if (index != null) return AutomaticMove(pawn, index, opensBlockade = true)
+            }
+        }
+
+        // If a second pawn can legally enter, keep the player's choice (even with one on track).
+        val only = mine.filter { !it.isInBase && !it.isFinished }.singleOrNull() ?: return null
+        if (mine.any { it.isInBase && legalChoicesForPawn(state, it).isNotEmpty() }) return null
+        val choices = legalChoicesForPawn(state, only)
+        if (choices.isEmpty()) return null
+
+        // Prefer an order in which the other die is still playable; break ties by
+        // the selected die. Both dice are consumed separately by the normal engine.
+        fun otherDiePlayable(choice: MoveChoice): Boolean {
+            val index = choice.dieIndex ?: return false
+            val other = remaining.firstOrNull { it != index } ?: return false
+            val target = computeTargetProgress(only.progress, choice.steps)
+            val moved = only.copy(progress = target)
+            val movedPawns = state.pawns.map { if (it == only) moved else it }
+            val captures = findCapturedPawns(only.color, target, movedPawns, state.rules).toSet()
+            val after = movedPawns.map { if (it in captures) it.copy(progress = -1) else it }
+            val steps = if (other == 1) state.diceValue2 else state.diceValue
+            return getMovablePawns(after, only.color, steps, state.rules).isNotEmpty()
+        }
+        val choice = choices.sortedWith(compareByDescending<MoveChoice> { otherDiePlayable(it) }
+            .thenByDescending { it.dieIndex == state.selectedDieIndex }
+            .thenBy { it.dieIndex ?: 0 }).first()
+        return AutomaticMove(only, requireNotNull(choice.dieIndex))
+    }
+
     fun canPawnMove(
         pawn: Pawn,
         dice: Int,
@@ -192,6 +243,7 @@ object GameEngine {
     }
 
     fun chooseBestBotMove(state: GameState): Pair<Int, Pawn>? {
+        automaticMove(state)?.let { return it.dieIndex to it.pawn }
         val bonusStep = state.activeBonusStep
         if (bonusStep != null) {
             val pawn = chooseBestBotPawn(state) ?: return null

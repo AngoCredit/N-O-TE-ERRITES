@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.BuildConfig
+
 import android.content.Context
 import com.example.R
 import com.example.game.GameRules
@@ -708,6 +710,10 @@ class OnlineMatchRepository(
             require(if (duel) stakeChips in 0L..MAX_CHIPS else stakeChips in ALLOWED_STAKES) { "Valor de moedas inválido." }
             val docRef = db.collection("matches").document()
             docPath = docRef.path
+            if (BuildConfig.ROOM_LIFECYCLE_PILOT && !publicRoom && stakeChips == 0L) {
+                val user = requireNotNull(auth.currentUser)
+                return Result.success(RoomLifecycleClient.create(user, docRef.id, duel, hostColor, rules))
+            }
             val safeName = hostName.trim().ifBlank { "Jogador" }.take(14)
             val inviteCode = generateInviteCode()
 
@@ -840,6 +846,7 @@ class OnlineMatchRepository(
                 return Result.failure(IllegalStateException("Esta sala já não existe."))
             }
 
+            if (currentMatch.serverManagedRoom) return Result.success(RoomLifecycleClient.join(requireNotNull(auth.currentUser), currentMatch))
             if (currentMatch.isDuel) return Result.success(db.joinDuelAtomic(currentMatch.id, uid, playerName))
             if (uid in currentMatch.memberUids) return Result.success(currentMatch.id)
             if (currentMatch.status != "WAITING") {
@@ -931,6 +938,10 @@ class OnlineMatchRepository(
         val docPath = "matches/${match.id}"
         return try {
             val uid = requireUserId()
+            if (match.serverManagedRoom) {
+                RoomLifecycleClient.seat(requireNotNull(auth.currentUser), match.id, color)
+                return Result.success(Unit)
+            }
             if (match.isDuel) {
                 db.selectDuelColor(match.id, uid, color)
                 return Result.success(Unit)
@@ -962,6 +973,10 @@ class OnlineMatchRepository(
         val docPath = "matches/${match.id}"
         return try {
             val uid = requireUserId()
+            if (match.serverManagedRoom) {
+                RoomLifecycleClient.start(requireNotNull(auth.currentUser), match.id)
+                return Result.success(Unit)
+            }
             check(match.hostUid == uid) { "Apenas o anfitrião pode iniciar a partida." }
             val activeCount = match.parsedSlots().count { it.control != PlayerControl.OFF }
             require(activeCount >= 2) { "Ativa pelo menos 2 jogadores ou bots para começar." }
@@ -1051,6 +1066,7 @@ class OnlineMatchRepository(
     }
 
     suspend fun requestOrJoinRematch(finishedMatch: OnlineMatch, playerName: String): Result<String> {
+        if (finishedMatch.serverManagedRoom) return Result.failure(IllegalStateException("No piloto, cria uma nova mesa privada para a revanche."))
         val finishedRef = db.collection("matches").document(finishedMatch.id)
         return try {
             val uid = requireUserId()
@@ -1180,6 +1196,13 @@ class OnlineMatchRepository(
             val fresh = freshSnap.toObject(OnlineMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: match
 
+            if (fresh.serverManagedRoom && uid in fresh.memberUids) {
+                // Offline exit cannot block leaving the screen. The durable timer
+                // still expires the last confirmed lease even if this request fails.
+                try { RoomLifecycleClient.leave(requireNotNull(auth.currentUser),fresh.id) }
+                catch(e: CancellationException) { throw e } catch(_: Exception) { }
+                return Result.success(Unit)
+            }
             if (fresh.status == "PLAYING" && fresh.isDuel && uid in fresh.memberUids) {
                 db.refreshDuelPresence(fresh.id, uid, leave = true)
                 return Result.success(Unit)

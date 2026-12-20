@@ -3,6 +3,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import com.example.ui.components.NteMatchWallet
 import com.example.ui.components.NteVictoryMedallion
 import com.example.ui.components.VictoryReactionBadge
 import com.example.ui.components.nteResultGradient
@@ -102,7 +103,8 @@ fun GameScreen(
     onToggleSound: () -> Unit,
     onRestartMatch: () -> Unit,
     onExitToLobby: () -> Unit,
-    localPhotoUrl: String? = null
+    localPhotoUrl: String? = null,
+    walletChips: Long? = null
 ) {
     // An already-finished game reopened after rotation/navigation must not replay its victory sound.
     var observedPlaying by remember { mutableStateOf(state.phase != TurnPhase.GAME_OVER) }
@@ -180,6 +182,7 @@ fun GameScreen(
                             onRestartClick = onRestartMatch,
                             soundEnabled = soundEnabled
                         )
+                        NteMatchWallet(chips = walletChips)
                         EventCalloutBanner(state)
                         PlayerScoreStrip(state, soloHumanPhoto = soloHumanPhoto)
                         DiceCupControl(
@@ -221,6 +224,7 @@ fun GameScreen(
                         modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)
                     )
 
+                    NteMatchWallet(chips = walletChips, modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp))
                     EventCalloutBanner(
                         state = state,
                         modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp)

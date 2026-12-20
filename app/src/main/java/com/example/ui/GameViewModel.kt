@@ -336,6 +336,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
+            if (executeAutomaticMoveIfNeeded()) return@launch
             if (mover.control == PlayerControl.BOT) {
                 delay(420)
                 val botMove = GameEngine.chooseBestBotMove(_gameState.value)
@@ -343,8 +344,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val chosenPawn = botMove?.second ?: movable.first()
                 _gameState.update { it.copy(selectedDieIndex = chosenDieIdx) }
                 executeMoveInternal(chosenPawn)
-            } // Human always selects the pawn and the available die.
+            } // Otherwise the human chooses the pawn and the available die.
         }
+    }
+
+    // Claim the move before suspending so rapid taps cannot consume a die twice.
+    private suspend fun executeAutomaticMoveIfNeeded(): Boolean {
+        val choice = GameEngine.automaticMove(_gameState.value) ?: return false
+        _gameState.update { it.copy(selectedDieIndex = choice.dieIndex,
+            phase = TurnPhase.ANIMATING_MOVE, movablePawnKeys = emptySet()) }
+        delay(300)
+        executeMoveInternal(choice.pawn)
+        return true
     }
 
     private fun executeMove(pawn: Pawn) {
@@ -593,6 +604,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
+            if (executeAutomaticMoveIfNeeded()) return
             if (mover.control == PlayerControl.BOT) {
                 delay(380)
                 val botChoice = GameEngine.chooseBestBotPawn(_gameState.value) ?: nextMovable.first()

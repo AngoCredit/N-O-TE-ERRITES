@@ -3,6 +3,7 @@
 package com.example.ui
 
 import com.example.data.isDuel
+import com.example.data.serverManagedRoom
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -132,7 +133,8 @@ class OnlineViewModel(
     private var adminSearchJob: Job? = null
 
     private val _isRollingLocally = MutableStateFlow(false)
-    private var humanMoveInFlight = false
+    private val humanMoveInFlight = MutableStateFlow(false)
+    private val autoMoveForeground = MutableStateFlow(false)
     private val _localRollDice = MutableStateFlow(6)
     private val _localRollDice2 = MutableStateFlow(6)
 
@@ -311,9 +313,9 @@ class OnlineViewModel(
                     outcomeRecordedForMatchId = match.id
                     soundManager.playVictory()
                     val won = match.winnerUid == currentUserId
-                    repository.recordOnlineOutcome(won = won, capturesMade = 0)
+                    if (!match.serverManagedRoom) repository.recordOnlineOutcome(won = won, capturesMade = 0)
                 }
-                if (match.status == "FINISHED" &&
+                if (!match.serverManagedRoom && match.status == "FINISHED" &&
                     match.winnerUid == currentUserId &&
                     match.potChips > 0L &&
                     potClaimedForMatchId != match.id
@@ -339,6 +341,40 @@ class OnlineViewModel(
                     (gameState.phase == TurnPhase.WAITING_FOR_ROLL || gameState.phase == TurnPhase.SELECTING_PAWN)
                 ) {
                     scheduleHostBotTurn(match)
+                }
+            }
+        }
+
+        // NTE_RULES_158: observe committed board snapshots, including the second die.
+        // Only the active human's foreground client may request automatic movement.
+        // Every move uses the existing transactional sync; no local speculative board.
+        viewModelScope.launch {
+            var attempted: OnlineMatch? = null
+            combine(activeMatch, _activeMatchId, autoMoveForeground, humanMoveInFlight) { match, id, visible, busy ->
+                if (match?.id == id && visible && !busy) match else null
+            }.collect { match ->
+                if (match == null || match == attempted || match.status != "PLAYING" ||
+                    match.id != _activeMatchId.value || !autoMoveForeground.value || humanMoveInFlight.value) return@collect
+                val state = match.toGameState()
+                if (state.activePlayers.isEmpty() || state.currentPlayer.uid != currentUserId ||
+                    state.currentPlayer.control != PlayerControl.HUMAN) return@collect
+                val choice = GameEngine.automaticMove(state) ?: return@collect
+                attempted = match
+                humanMoveInFlight.value = true
+                try {
+                    delay(300)
+                    val latest = activeMatch.value
+                    if (latest == null || latest.id != match.id || _activeMatchId.value != match.id ||
+                        latest.status != "PLAYING" || !autoMoveForeground.value ||
+                        latest.toGameState().copy(eventBanner = null) != state.copy(eventBanner = null)) {
+                        attempted = null
+                        return@collect
+                    }
+                    attempted = latest
+                    performOnlineMove(latest, state.copy(selectedDieIndex = choice.dieIndex),
+                        choice.pawn, isBot = false)
+                } finally {
+                    humanMoveInFlight.value = false
                 }
             }
         }
@@ -547,6 +583,7 @@ class OnlineViewModel(
     }
 
     fun setVoiceForeground(visible: Boolean) {
+        autoMoveForeground.value = visible
         val manager = liveVoiceManager ?: return
         val changed = voiceForeground.value != visible
         voiceForeground.value = visible
@@ -847,7 +884,7 @@ class OnlineViewModel(
 
     fun closeMatchView() {
         val leaving = activeMatch.value
-        if (leaving?.isDuel == true && leaving.status == "PLAYING") {
+        if (leaving != null && (leaving.serverManagedRoom || leaving.isDuel) && leaving.status == "PLAYING") {
             viewModelScope.launch { repository.leaveOrCancelWaitingMatch(leaving) }
         }
         liveVoiceManager?.stop()
@@ -959,14 +996,14 @@ class OnlineViewModel(
         val state = match.toGameState()
         if (match.status != "PLAYING" || state.phase != TurnPhase.WAITING_FOR_ROLL) return
         if (state.currentPlayer.uid != currentUserId) return
-        if (_isRollingLocally.value || humanMoveInFlight) return
+        if (_isRollingLocally.value || humanMoveInFlight.value) return
 
         _errorMessage.value = null
         clearSocialNotice()
-        humanMoveInFlight = true
+        humanMoveInFlight.value = true
         viewModelScope.launch {
             try { performOnlineRoll(match, state) }
-            finally { humanMoveInFlight = false }
+            finally { humanMoveInFlight.value = false }
         }
     }
 
@@ -974,17 +1011,19 @@ class OnlineViewModel(
         val match = activeMatch.value ?: return
         val state = match.toGameState()
         if (match.status != "PLAYING" || state.phase != TurnPhase.SELECTING_PAWN) return
-        if (state.currentPlayer.uid != currentUserId || humanMoveInFlight) return
-        val requested = if (state.activeBonusStep != null) null else dieIndex ?: state.selectedDieIndex
-        val choice = GameEngine.legalChoicesForPawn(state, pawn).firstOrNull { it.dieIndex == requested } ?: return
+        if (state.currentPlayer.uid != currentUserId || humanMoveInFlight.value) return
+        val automatic = GameEngine.automaticMove(state)
+        val chosenPawn = automatic?.pawn ?: pawn
+        val requested = if (state.activeBonusStep != null) null else automatic?.dieIndex ?: dieIndex ?: state.selectedDieIndex
+        val choice = GameEngine.legalChoicesForPawn(state, chosenPawn).firstOrNull { it.dieIndex == requested } ?: return
         _errorMessage.value = null
         clearSocialNotice()
-        humanMoveInFlight = true
+        humanMoveInFlight.value = true
         viewModelScope.launch {
             try {
                 performOnlineMove(match, state.copy(selectedDieIndex = choice.dieIndex ?: state.selectedDieIndex),
-                    pawn, isBot = false)
-            } finally { humanMoveInFlight = false }
+                    chosenPawn, isBot = false)
+            } finally { humanMoveInFlight.value = false }
         }
     }
 
@@ -992,8 +1031,8 @@ class OnlineViewModel(
         val match = activeMatch.value ?: return
         val state = match.toGameState()
         if (match.status != "PLAYING" || state.phase != TurnPhase.SELECTING_PAWN) return
-        if (state.currentPlayer.uid != currentUserId || humanMoveInFlight) return
-        if (state.pendingBonusSteps.isNotEmpty()) return
+        if (state.currentPlayer.uid != currentUserId || humanMoveInFlight.value) return
+        if (state.pendingBonusSteps.isNotEmpty() || GameEngine.automaticMove(state) != null) return
         if (dieIndex !in state.remainingDieIndices || dieIndex == state.selectedDieIndex) return
 
         val mover = state.currentPlayer
@@ -1007,7 +1046,10 @@ class OnlineViewModel(
                     accentColor = mover.color
                 )
             )
-            viewModelScope.launch { syncOnlineState(match, updated, null) }
+            humanMoveInFlight.value = true
+            viewModelScope.launch {
+                try { syncOnlineState(match, updated, null) } finally { humanMoveInFlight.value = false }
+            }
             return
         }
 
@@ -1015,7 +1057,10 @@ class OnlineViewModel(
             selectedDieIndex = dieIndex,
             movablePawnKeys = movable.map { it.color to it.id }.toSet()
         )
-        viewModelScope.launch { syncOnlineState(match, updated, null) }
+        humanMoveInFlight.value = true
+        viewModelScope.launch {
+            try { syncOnlineState(match, updated, null) } finally { humanMoveInFlight.value = false }
+        }
     }
 
     fun effectiveBoardState(match: OnlineMatch): GameState {

@@ -16,8 +16,9 @@ android {
     applicationId = "com.aistudio.naoteerrites.vkpzqw"
     minSdk = 24
     targetSdk = 36
-    versionCode = 17
-    versionName = "1.5.6"
+    versionCode = 21
+    versionName = "1.5.10"
+    buildConfigField("boolean", "ROOM_LIFECYCLE_PILOT", (providers.gradleProperty("roomLifecyclePilot").orNull == "true").toString())
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
