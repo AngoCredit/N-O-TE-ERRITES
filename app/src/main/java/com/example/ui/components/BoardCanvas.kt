@@ -71,7 +71,10 @@ fun LudoBoardView(
     modifier: Modifier = Modifier,
     serverChoices: Map<Pair<PlayerColor, Int>, List<GameEngine.MoveChoice>>? = null,
     activeShields: Map<Pair<PlayerColor, Int>, Int> = emptyMap(),
-    chosenDieIndex: Int? = null
+    chosenDieIndex: Int? = null,
+    reactionMatchKey: String? = null,
+    reactionTimeline: ReactionTimeline? = null,
+    reactionThinkingEnabled: Boolean = true
 ) {
     var boardPx by remember { mutableStateOf(IntSize.Zero) }
     fun choicesFor(pawn: Pawn): List<GameEngine.MoveChoice> =
@@ -325,6 +328,8 @@ fun LudoBoardView(
                 )
             }
         }
+        AutoBoardReactions(state, Modifier.matchParentSize(), reactionMatchKey,
+            reactionTimeline, reactionThinkingEnabled)
     }
 
 

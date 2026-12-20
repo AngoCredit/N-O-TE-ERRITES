@@ -14,10 +14,18 @@ export const rollDice=()=>[randomInt(1,7),randomInt(1,7)];
 function nameOf(n){return typeof n==='string'&&n.trim()?n.trim().replace(/[\x00-\x1f\x7f]/g,'').slice(0,28)||'Jogador':'Jogador'}
 export function newRoom({code,uid,name,color,capacity,now}){
  assert(validCode(code)&&validUid(uid)&&COLORS.includes(color)&&[2,4].includes(capacity)&&Number.isSafeInteger(now),'INVALID_ROOM');
- return {protocol:PROTOCOL,code,capacity,hostUid:uid,createdAt:now,revision:1,status:'WAITING',players:[{uid,name:nameOf(name),color,diamonds:20,hats:2,rerolls:0}],pawns:[],turn:0,phase:'ROLL',dice:[],remaining:[],bonuses:[],streak:0,rollAccepted:false,shields:[],score:null,event:'À espera de jogadores.',ops:[],result:null};
+ return {protocol:PROTOCOL,code,capacity,hostUid:uid,createdAt:now,revision:1,status:'WAITING',players:[{uid,name:nameOf(name),color,diamonds:20,hats:2,rerolls:0}],pawns:[],turn:0,phase:'ROLL',dice:[],remaining:[],bonuses:[],streak:0,rollAccepted:false,shields:[],score:null,event:'À espera de jogadores.',ops:[],result:null,reactionSeq:0,reactionBatches:[]};
 }
 const player=(s,uid)=>s.players.find(p=>p.uid===uid);
 const current=s=>s.players[s.turn];
+// Visual events derive exclusively from accepted server actions; bounded and public by color only.
+function emit(s,now,reactions){
+ if(!reactions.length)return;
+ s.reactionSeq=(s.reactionSeq??0)+1;
+ s.reactionBatches=[...(s.reactionBatches??[]).filter(b=>now-b.at<=5000),{seq:s.reactionSeq,at:now,reactions}].slice(-8);
+}
+const reaction=(kind,color)=>({kind,color});
+
 function blocked(pawns,index,color){
  const count={};
  for(const p of pawns){if(p.color!==color&&globalIndex(p.color,p.progress)===index){count[p.color]=(count[p.color]??0)+1;if(count[p.color]>=2)return true}}
@@ -47,6 +55,7 @@ export function choices(s){
 }
 function settle(s,now){
  s.score=settleTimedMatch(s.score,Math.max(now,s.score.endsAt));s.result=s.score.result;
+ if(s.result.winnerUid)emit(s,now,[reaction('VICTORY',player(s,s.result.winnerUid).color)]);
  s.status='FINISHED';s.phase='OVER';s.dice=[];s.remaining=[];s.bonuses=[];s.event=s.result.status==='DRAW'?'Tempo terminado: empate!':'Tempo terminado: '+player(s,s.result.winnerUid).name+' venceu!';
 }
 export function expireRoom(s,now){
@@ -109,7 +118,7 @@ export function applyAction(previous,uid,action,now,roller=rollDice){
   assert(['ROLL','CHOOSE'].includes(s.phase),'SHIELD_UNAVAILABLE');
   const selectedPawn=s.pawns.find(p=>p.color===own.color&&p.id===action.pawnId);
   const x=activateShield({wallet:own,uid,selectedPawn,playerColor:own.color,activeShields:s.shields,operationId:action.id});
-  own.hats=x.wallet.hats;s.shields=x.shields;s.event='Escudo ativado durante três turnos próprios.';return s;
+  own.hats=x.wallet.hats;s.shields=x.shields;emit(s,now,[reaction('SHIELD',own.color)]);s.event='Escudo ativado durante três turnos próprios.';return s;
  }
  if(action.op==='pass'){
   assert(s.phase==='CHOOSE'&&!s.rollAccepted&&choices(s).length===0,'PASS_UNAVAILABLE');
@@ -118,11 +127,13 @@ export function applyAction(previous,uid,action,now,roller=rollDice){
    if(result.returnedPawn)s.shields=s.shields.filter(h=>h.color!==result.returnedPawn.color||h.pawnId!==result.returnedPawn.id);
    s.event=result.returnedPawn?'Terceira dupla: peão regressou à base.':'Terceira dupla: perdeu a vez.';
   }else s.event='Sem jogada legal.';
+  emit(s,now,[reaction('ANGRY',own.color)]);
   endTurn(s);return s;
  }
  if(action.op==='move'){
   assert(s.phase==='CHOOSE','MOVE_UNAVAILABLE');
   const option=choices(s).find(x=>x.pawnId===action.pawnId&&x.dieIndex===action.dieIndex);assert(option,'ILLEGAL_MOVE');
+  const newDouble=!s.rollAccepted&&s.dice[0]===s.dice[1];
   acceptPair(s);
   const pawn=s.pawns.find(p=>p.color===own.color&&p.id===option.pawnId),from=pawn.progress;
   pawn.progress=option.target;
@@ -134,6 +145,12 @@ export function applyAction(previous,uid,action,now,roller=rollDice){
   s.score=recordTimedMove(s.score,{uid,from,to:pawn.progress,serverNow:now});
   if(captured.length)s.bonuses.push(20);
   if(pawn.progress===85){s.bonuses.push(10);s.shields=s.shields.filter(h=>h.color!==pawn.color||h.pawnId!==pawn.id)}
+  const effects=[];
+  if(captured.length){effects.push(reaction('LAUGH',own.color));for(const color of new Set(captured.map(p=>p.color)))effects.push(reaction('CRY',color));}
+  else if(pawn.progress===85)effects.push(reaction('GOAL',own.color));
+  else if(from===-1)effects.push(reaction('ENTRY',own.color));
+  else if(newDouble)effects.push(reaction('DOUBLE',own.color));
+  emit(s,now,effects);
   s.event=captured.length?'Captura! +20 de bónus.':pawn.progress===85?'Peão na meta! +10 de bónus.':'Peão avançou.';
   if(s.pawns.filter(p=>p.color===own.color).every(p=>p.progress===85)){endTurn(s);return s}
   nextStep(s);return s;
@@ -151,6 +168,7 @@ export function publicRoom(s,uid,now){
   canPass:s.status==='PLAYING'&&current(s)?.uid===uid&&s.phase==='CHOOSE'&&!s.rollAccepted&&choices(s).length===0,
   shieldPawnIds:s.status==='PLAYING'&&current(s)?.uid===uid&&['ROLL','CHOOSE'].includes(s.phase)&&mine.hats>0?s.pawns.filter(p=>p.color===mine.color&&p.progress>=0&&p.progress<85&&!protectedPawn(s.shields,p)).map(p=>p.id):[],
   shields:s.shields.map(({color,pawnId,remaining})=>({color,pawnId,remaining})),diamonds:mine.diamonds,hats:mine.hats,rerollCost:rerollPrice(mine.rerolls),
+  reactionSeq:s.reactionSeq??0,reactionBatches:(s.reactionBatches??[]).filter(b=>now>=b.at&&now-b.at<=5000).slice(-8).map(({seq,reactions})=>({seq,reactions})),
   remainingMs:s.score?Math.max(0,s.score.endsAt-now):TIMED_DURATION_MS,event:s.event,
   winner:s.result?.winnerUid?player(s,s.result.winnerUid)?.name:null,draw:s.result?.status==='DRAW'};
 }

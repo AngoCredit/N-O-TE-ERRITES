@@ -164,3 +164,39 @@ test('avatar validation rejects foreign and insecure URLs, HTML and oversized pa
  assert.equal(safeAvatar('https://lh3.googleusercontent.com/a/x'),'https://lh3.googleusercontent.com/a/x');
  assert.equal(safeAvatar('data:image/png;base64,AAAA'),'data:image/png;base64,AAAA');
 });
+
+test('capture reaction is attributed to captor and victim; only color and kind exposed',()=>{
+ let s=start(4);piece(s,'RED').progress=1;piece(s,'BLUE').progress=23;
+ s=act(s,'a','roll',{},[2,5]);s=act(s,'a','move',{pawnId:0,dieIndex:0});
+ const expected=[{kind:'LAUGH',color:'RED'},{kind:'CRY',color:'BLUE'}];
+ for(const uid of ['a','b','c','d']){
+  const result=publicRoom(s,uid,now+2);
+  assert.deepEqual(result.reactionBatches,[{seq:1,reactions:expected}]);
+  assert.equal(result.reactionSeq,1);
+ }
+ assert.deepEqual(publicRoom(s,'a',now+6000).reactionBatches,[]);
+ assert.equal(publicRoom(s,'a',now+6000).reactionSeq,1);
+});
+test('goal, entry, shield, accepted double and penalty emit actual events only',()=>{
+ let s=start();piece(s,'RED').progress=84;s=act(s,'a','shield',{pawnId:0});
+ assert.equal(s.reactionBatches.at(-1).reactions[0].kind,'SHIELD');
+ s=act(s,'a','roll',{},[1,5]);s=act(s,'a','move',{pawnId:0,dieIndex:0});
+ assert.equal(s.reactionBatches.at(-1).reactions[0].kind,'GOAL');
+ s=act(start(),'a','roll',{},[6,3]);s=act(s,'a','move',{pawnId:0,dieIndex:0});
+ assert.equal(s.reactionBatches.at(-1).reactions[0].kind,'ENTRY');
+ s=start();piece(s,'RED').progress=1;s=act(s,'a','roll',{},[2,2]);assert.equal(s.reactionSeq,0);
+ s=act(s,'a','move',{pawnId:0,dieIndex:0});assert.equal(s.reactionBatches.at(-1).reactions[0].kind,'DOUBLE');
+ s=act(s,'a','move',{pawnId:0,dieIndex:1});assert.equal(s.reactionSeq,1);
+ s=start();piece(s,'RED').progress=11;s.streak=2;s=act(s,'a','roll',{},[3,3]);
+ assert.equal(s.reactionSeq,0);s=act(s,'a','pass');
+ assert.deepEqual(s.reactionBatches.at(-1).reactions,[{kind:'ANGRY',color:'RED'}]);
+});
+test('old rooms have compatible reaction defaults, recent list is bounded',()=>{
+ let s=start();delete s.reactionSeq;delete s.reactionBatches;
+ assert.equal(publicRoom(s,'a',now).reactionSeq,0);
+ piece(s,'RED').progress=1;s=act(s,'a','shield',{pawnId:0});
+ assert.equal(publicRoom(s,'a',now+1).reactionSeq,1);
+ s.reactionSeq=8;s.reactionBatches=Array.from({length:8},(_,n)=>({seq:n+1,at:now,reactions:[{kind:'ENTRY',color:'RED'}]}));
+ s=act(s,'a','roll',{},[6,3]);s=act(s,'a','move',{pawnId:1,dieIndex:0});
+ assert.equal(s.reactionSeq,9);assert.equal(s.reactionBatches.length,8);assert.equal(s.reactionBatches[0].seq,2);
+});

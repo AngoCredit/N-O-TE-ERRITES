@@ -1,11 +1,11 @@
-# Não te errites — 1.5.2 (build 13)
+# Não te errites — 1.5.3 (build 14)
 
-Atualização cumulativa de 1.5.0/1.5.1. Mantém o motor clássico, geometria do tabuleiro,
+Atualização cumulativa de 1.5.0/1.5.1/1.5.2. Mantém o motor clássico, geometria do tabuleiro,
 voz, campanhas existentes e o módulo piloto do desafio. Não publica nem altera Firebase/Vercel.
 
 ## Instalação
-Extrair ZIP e executar `python atualizar_dados.py` (pré-verificação) e depois
-`python atualizar_dados.py --run`. Os caminhos de Android/admin predefinidos são
+Extrair ZIP e executar `python atualizar_efeitos.py` (pré-verificação) e depois
+`python atualizar_efeitos.py --run`. Os caminhos de Android/admin predefinidos são
 os mesmos usados anteriormente. O instalador protege os ficheiros por hash,
 usa cópia de segurança, executa npm test/build e Gradle compileDebug/Release,
 testDebugUnitTest, assembleDebug; verifica pacote, versão e assinatura.
@@ -63,3 +63,34 @@ de validar backend e APK. Os modos anteriores permanecem separados.
    noutro dispositivo; confirmar a atualização no clássico sem sair da sala.
 4. Validar novo backend do desafio em ambiente controlado; testar foto Google,
    foto enviada, conta sem foto e acesso negado a não participantes.
+
+# 1.5.3 (build 14) — Reações automáticas
+
+Este pacote substitui a versão 1.5.2 e inclui todas as suas alterações. Aceita as
+versões 1.5.0, 1.5.1 e 1.5.2 reconhecidas por hash. Executar agora
+`python atualizar_efeitos.py` e, após a pré-verificação, `python atualizar_efeitos.py --run`.
+
+- Captura: 😂 na casa do captor; 😭 na casa da vítima.
+- Entrada no centro: 🌹 no centro do tabuleiro.
+- Entrada de peão: ✨ na casa.
+- Dupla válida: 😈; penalização ou falta de jogada legal: 😤.
+- Oito segundos sem decisão: 🤔, uma vez por estado.
+- Escudo: 🛡️ (desafio); vitória: 🏆.
+- Os efeitos são visuais, com entrada, movimento e desaparecimento; não
+  intercetam toques nem atribuem pontos, prémios ou alteram o motor.
+- Modo clássico: comparação de estados; se saltarem transições no online,
+  não é possível garantir a exibição de cada evento. Não inventa capturas
+  quando a atribuição é ambígua. Modo desafio: eventos derivados do servidor,
+  sequenciais, limitados aos oito lotes mais recentes e aos últimos 5 segundos.
+  O backend atualizado é necessário para todas as reações no desafio.
+- Sem marcas de água: nesta compilação as reações são emojis nativos
+  animados, não os MP4 com a marca visível. Os MP4 originais não estão no
+  pacote. Substituir as animações por ficheiros licenciados limpos quando forem
+  entregues. Fumar não tem associação automática à jogabilidade.
+- Validar captura dos dois lados, centro, duplas, perda de vez, modo local,
+  online (duas contas), retrato/paisagem, toque nos dados e peças durante
+  a animação, reconexão e vitória.
+- 39 testes Node do módulo de desafio passaram, incluindo eventos novos.
+  Seis testes unitários Android novos incluídos; a compilação Android e
+  testes em telefones ainda não foram realizados neste ambiente.
+- Este pacote não publica nada e não altera flags, regras, saldos ou Firebase.

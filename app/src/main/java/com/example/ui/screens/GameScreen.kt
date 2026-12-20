@@ -4,6 +4,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.example.ui.components.NteVictoryMedallion
+import com.example.ui.components.VictoryReactionBadge
 import com.example.ui.components.nteResultGradient
 import com.example.ui.components.nteTableGradient
 import androidx.activity.compose.BackHandler
@@ -524,7 +525,10 @@ private fun VictoryPodiumDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                NteVictoryMedallion()
+                Box(contentAlignment = Alignment.Center) {
+                    NteVictoryMedallion()
+                    VictoryReactionBadge()
+                }
 
                 Text(
                     text = stringResource(R.string.victory_title),

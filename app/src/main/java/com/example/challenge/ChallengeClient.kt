@@ -8,6 +8,10 @@ import com.example.game.PlayerColor
 import com.example.game.PlayerConfig
 import com.example.game.PlayerControl
 import com.example.game.TurnPhase
+import com.example.ui.components.BoardReaction
+import com.example.ui.components.ReactionKind
+import com.example.ui.components.ReactionBatch
+import com.example.ui.components.ReactionTimeline
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
@@ -36,7 +40,8 @@ internal data class ChallengeRoom(
     val dice: List<Int>, val remaining: List<Int>, val bonus: Int, val choices: Map<Pair<PlayerColor, Int>, List<GameEngine.MoveChoice>>,
     val yourTurn: Boolean, val canReroll: Boolean, val canPass: Boolean, val shieldPawnIds: List<Int>,
     val shields: Map<Pair<PlayerColor, Int>, Int>, val diamonds: Int, val hats: Int, val rerollCost: Int,
-    val remainingMs: Long, val receivedAt: Long, val event: String, val winner: String?, val draw: Boolean
+    val remainingMs: Long, val receivedAt: Long, val event: String, val winner: String?, val draw: Boolean,
+    val reactionTimeline: ReactionTimeline? = null
 ) {
     val mine: ChallengePlayer get() = players.single { it.you }
     fun timeLeft(): Long = (remainingMs - (SystemClock.elapsedRealtime() - receivedAt)).coerceAtLeast(0)
@@ -74,10 +79,29 @@ internal data class ChallengeRoom(
                 x.getJSONArray("shieldPawnIds").ints(),
                 x.getJSONArray("shields").objects().associate { (PlayerColor.valueOf(it.getString("color")) to it.getInt("pawnId")) to it.getInt("remaining") },
                 x.getInt("diamonds"),x.getInt("hats"),x.getInt("rerollCost"),x.getLong("remainingMs"),SystemClock.elapsedRealtime(),
-                x.getString("event"),x.optString("winner").takeIf { !x.isNull("winner") && it.isNotBlank() },x.getBoolean("draw")
+                x.getString("event"),x.optString("winner").takeIf { !x.isNull("winner") && it.isNotBlank() },x.getBoolean("draw"), parseReactionTimeline(x, players.map { it.color }.toSet())
             )
         }
     }
+}
+
+// Optional display-only field. Malformed or old servers must not prevent playing.
+private fun parseReactionTimeline(x: JSONObject, colors: Set<PlayerColor>): ReactionTimeline? {
+    if (!x.has("reactionSeq")) return null
+    return runCatching {
+        val latest = x.getLong("reactionSeq")
+        require(latest >= 0)
+        val batches = x.getJSONArray("reactionBatches").objects().takeLast(8).map { b ->
+            val seq = b.getLong("seq")
+            require(seq in 1L..latest)
+            ReactionBatch(seq, b.getJSONArray("reactions").objects().take(8).mapNotNull { item ->
+                val color = PlayerColor.valueOf(item.getString("color"))
+                val kind = ReactionKind.valueOf(item.getString("kind"))
+                if (color in colors && kind != ReactionKind.THINK) BoardReaction(color, kind) else null
+            })
+        }
+        ReactionTimeline(latest, batches.distinctBy { it.seq })
+    }.getOrNull()
 }
 
 internal class ChallengeHttpException(val status: Int,message: String): IOException(message)

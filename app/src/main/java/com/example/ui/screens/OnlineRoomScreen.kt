@@ -2,6 +2,7 @@
 package com.example.ui.screens
 
 import com.example.ui.components.NteVictoryMedallion
+import com.example.ui.components.VictoryReactionBadge
 import com.example.ui.components.nteResultGradient
 import com.example.ui.components.nteTableGradient
 import com.example.ui.components.NteDuelConnection
@@ -823,6 +824,7 @@ private fun OnlinePlayingBoardView(
                         onPawnClick = onPawnClick,
                         canSelectPawn = isMyTurn,
                         chosenDieIndex = diceSelection.selected,
+                        reactionMatchKey = match.id,
                         modifier = Modifier.fillMaxSize()
                     )
                     BoardEmojiBurstOverlay(bursts = activeEmojiBursts)
@@ -931,6 +933,7 @@ private fun OnlinePlayingBoardView(
                         onPawnClick = onPawnClick,
                         canSelectPawn = isMyTurn,
                         chosenDieIndex = diceSelection.selected,
+                        reactionMatchKey = match.id,
                         modifier = Modifier.fillMaxSize()
                     )
                     BoardEmojiBurstOverlay(bursts = activeEmojiBursts)
@@ -1010,7 +1013,10 @@ private fun OnlinePlayingBoardView(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (match.duelEndReason != "BOTH_OFFLINE") {
-                        NteVictoryMedallion()
+                        Box(contentAlignment = Alignment.Center) {
+                    NteVictoryMedallion()
+                    VictoryReactionBadge()
+                }
                         PlayerAvatar(
                             photoUrl = roomMemberProfiles[winner.uid]?.photoUrl,
                             displayName = winner.name,

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.PlayerColor
 import com.example.ui.components.LudoBoardView
+import com.example.ui.components.VictoryReactionBadge
 import com.example.ui.components.DiceCupControl
 import com.example.ui.components.PlayerAvatar
 import com.example.ui.components.rememberTableDieSelection
@@ -180,6 +181,7 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit) {
         } else if(x.status=="CANCELLED"||x.status=="FINISHED"){
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text(if(x.draw)"Empate" else if(x.status=="CANCELLED")"Sala encerrada" else "Vencedor: "+(x.winner ?: "—"),color=gold,fontWeight=FontWeight.Bold,fontSize=28.sp)
+                if(x.status=="FINISHED"&&!x.draw&&x.winner!=null) VictoryReactionBadge()
                 Text(x.event,color=Color.White)
                 x.players.sortedByDescending{it.points}.forEach{ p ->
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -195,7 +197,8 @@ fun ChallengeScreen(user: FirebaseUser,onBack: () -> Unit) {
             val board: @Composable (Modifier) -> Unit = { modifier ->
                 LudoBoardView(state=gameState,onPawnClick={ pawn, die ->
                     if(mayPlay)action("move"){put("pawnId",pawn.id);put("dieIndex",die ?: -1)}
-                },canSelectPawn=mayPlay&&x.yourTurn,modifier=modifier,serverChoices=x.choices,activeShields=x.shields,chosenDieIndex=diceSelection.selected)
+                },canSelectPawn=mayPlay&&x.yourTurn,modifier=modifier,serverChoices=x.choices,activeShields=x.shields,chosenDieIndex=diceSelection.selected,
+                    reactionMatchKey=x.code,reactionTimeline=x.reactionTimeline,reactionThinkingEnabled=x.phase in listOf("ROLL","CHOOSE"))
             }
             val panel: @Composable (Modifier) -> Unit = { modifier ->
                 Column(modifier.verticalScroll(rememberScrollState()).padding(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
